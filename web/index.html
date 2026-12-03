@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unlimited Studio · 动画工作台</title><link rel="stylesheet" href="/style.css"></head>
+<body><header><div class="brand"><span class="mark" aria-hidden="true">U</span>Unlimited <i>Studio</i></div><span class="headerlabel">动画工作台</span><div class="tools"><button data-act="history">导出记录</button><button class="mainbtn" data-act="export">导出影片 ↗</button></div></header>
+<main><section class="workhead"><div><div class="eyebrow">制作项目</div><h1 id="projectName">加载中</h1><span id="summary"></span></div><div class="tools"><button data-act="projects">切换工程</button><button data-act="new">＋ 新工程</button></div></section>
+<div class="desk"><section class="screen"><div class="screenbar"><span>镜头监看</span><span id="monitor">—</span></div><div id="player"></div></section>
+<aside><div class="sectionhead"><h2>镜头设置</h2><span id="index"></span></div><div id="inspector"></div></aside></div>
+<section class="timeline"><div class="sectionhead"><h2>镜头序列</h2><button data-act="library">＋ 添加表演</button></div><div id="strip"></div></section>
+<section class="cast"><div class="sectionhead"><h2>角色与表演</h2><button data-act="import">＋ 导入角色</button></div><div id="cast"></div></section>
+</main><dialog id="modal"><div class="sectionhead"><h2 id="modalTitle"></h2><button id="close" aria-label="关闭">×</button></div><div id="modalBody"></div></dialog>
+<div id="status" role="status" aria-live="polite"></div><script src="/app.js"></script></body></html>
