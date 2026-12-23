@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$root"
+py=${MOTION_PYTHON:-"$root/.venv/bin/python"}
+if [ ! -x "$py" ]; then py=${MOTION_PYTHON:-python3}; fi
+exec "$py" studio.py "$@"

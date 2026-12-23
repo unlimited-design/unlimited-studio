@@ -1,11 +1,82 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Unlimited Studio · 动画工作台</title><link rel="stylesheet" href="/style.css"></head>
-<body><header><div class="brand"><span class="mark" aria-hidden="true">U</span>Unlimited <i>Studio</i></div><span class="headerlabel">动画工作台</span><div class="tools"><button data-act="history">导出记录</button><button class="mainbtn" data-act="export">导出影片 ↗</button></div></header>
-<main><section class="workhead"><div><div class="eyebrow">制作项目</div><h1 id="projectName">加载中</h1><span id="summary"></span></div><div class="tools"><button data-act="projects">切换工程</button><button data-act="new">＋ 新工程</button></div></section>
-<div class="desk"><section class="screen"><div class="screenbar"><span>镜头监看</span><span id="monitor">—</span></div><div id="player"></div></section>
-<aside><div class="sectionhead"><h2>镜头设置</h2><span id="index"></span></div><div id="inspector"></div></aside></div>
-<section class="timeline"><div class="sectionhead"><h2>镜头序列</h2><button data-act="library">＋ 添加表演</button></div><div id="strip"></div></section>
-<section class="cast"><div class="sectionhead"><h2>角色与表演</h2><button data-act="import">＋ 导入角色</button></div><div id="cast"></div></section>
-</main><dialog id="modal"><div class="sectionhead"><h2 id="modalTitle"></h2><button id="close" aria-label="关闭">×</button></div><div id="modalBody"></div></dialog>
-<div id="status" role="status" aria-live="polite"></div><script src="/app.js"></script></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>剪辑台 · Open Motion Studio</title>
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <h1>Open Motion Studio</h1>
+      <span>SVG · 本地 / 云端</span>
+    </div>
+    <nav aria-label="工作台">
+      <a class="tab-btn" data-tab="create" href="/create">新建生成</a>
+      <a class="tab-btn" data-tab="library" href="/library">作品库</a>
+      <a class="tab-btn" data-tab="rig" href="/rig">自动骨骼</a>
+      <a class="tab-btn active" href="/editor" aria-current="page">剪辑台</a>
+    </nav>
+  </header>
+  <main>
+    <section class="workhead" aria-label="工程与导出">
+      <div class="project">
+        <h2 id="projectName">加载中</h2>
+        <span id="summary"></span>
+      </div>
+      <div class="tools">
+        <button data-act="projects">切换工程</button>
+        <button data-act="new">＋ 新工程</button>
+        <span class="divider" aria-hidden="true"></span>
+        <select id="aspect" aria-label="导出画幅" title="导出画幅">
+          <option>16:9</option><option>9:16</option><option>3:4</option><option>1:1</option>
+        </select>
+        <button data-act="history">导出记录</button>
+        <button class="mainbtn" data-act="export">导出影片 ↗</button>
+      </div>
+    </section>
+    <div class="desk">
+      <section class="screen card">
+        <div class="screenbar">
+          <h2>镜头监看</h2>
+          <span id="monitor"></span>
+        </div>
+        <div id="player"></div>
+      </section>
+      <aside class="card">
+        <div class="sectionhead"><h2>镜头设置</h2><span id="index"></span></div>
+        <div id="inspector"></div>
+      </aside>
+    </div>
+    <section class="timeline card">
+      <div class="sectionhead">
+        <h2>镜头序列</h2>
+        <div class="tools">
+          <button data-act="generated">＋ 添加成片</button>
+          <button data-act="library">＋ 添加表演</button>
+        </div>
+      </div>
+      <div id="strip"></div>
+    </section>
+    <section class="cast card">
+      <div class="sectionhead">
+        <h2>角色与表演</h2>
+        <button data-act="import">＋ 导入角色</button>
+      </div>
+      <div id="cast"></div>
+    </section>
+  </main>
+  <dialog id="modal" aria-labelledby="modalTitle">
+    <div class="sectionhead">
+      <h2 id="modalTitle"></h2>
+      <button id="close" aria-label="关闭">×</button>
+    </div>
+    <div id="modalBody"></div>
+  </dialog>
+  <div id="status" role="status" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
