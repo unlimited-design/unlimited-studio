@@ -22,6 +22,11 @@ class StudioTests(unittest.TestCase):
     def test_collect_and_export(self):
         with studio.db() as con:
             source = studio.get(con, "project", "last-light")
+            # Keep this reuse/export fixture silent and independent of soundtrack synthesis.
+            key = source["shots"][0]["performance"]
+            performance = studio.get(con, "performance", key)
+            performance["take"]["audio"] = "none"
+            studio.put(con, "performance", key, performance)
         first = dict(source["shots"][0], tempo=2, camera="locked")
         studio.perform_job("save-performance", {"name": "赶路", "shot": first}, "test")
         saved = studio.TASKS["test"]
@@ -61,7 +66,7 @@ class StudioTests(unittest.TestCase):
             studio.HTTP(conn, ("127.0.0.1", 1), SimpleNamespace(allowed={"localhost:7816"}))
             return conn.output.getvalue()
 
-        for route in ["/", "/style.css", "/app.js", "/api/library", "/media/courier/poster.jpg"]:
+        for route in ["/", "/editor", "/theme.css", "/style.css", "/app.js", "/api/library", "/media/courier/poster.jpg"]:
             self.assertTrue(get(route).startswith(b"HTTP/1.0 200"), route)
         movie = get("/media/wayfinder/film.mp4", "Range: bytes=0-31\r\n")
         head, body = movie.split(b"\r\n\r\n", 1)

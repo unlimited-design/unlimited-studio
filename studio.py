@@ -8,20 +8,28 @@ import mimetypes
 import os
 import re
 import shutil
+import socketserver
 import sqlite3
-import subprocess
 import tempfile
 import threading
 import uuid
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.parse import parse_qs, urlencode, urlsplit
 
-ROOT = Path(__file__).resolve().parent
-ENGINE = Path(os.environ.get("UNLIMITED_MOTION_ROOT", ROOT.parent / "unlimited-motion")).resolve()
+import requests
+
+from studio_app import ROOT, ENGINE, require_engine, web
+from studio_app.bridge import digest, ffmpeg, probe, retime, snapshot
+from studio_app.cloud_config import configuration_errors, minimax_endpoint
+from studio_app.engine import engine_run
+from studio_app.tts import MINIMAX_MODEL
+from unlimited_motion import __version__ as engine_version
+from unlimited_motion.score import asset_path
+
+SIZES = {"16:9": "1280:720", "9:16": "720:1280", "3:4": "720:960", "1:1": "960:960"}
 DATA = Path(os.environ.get("UNLIMITED_STUDIO_HOME", Path.home() / ".unlimited-studio")).expanduser().resolve()
 QUEUE = ThreadPoolExecutor(max_workers=1)
 LOCK = threading.RLock()
@@ -123,13 +131,15 @@ def voices():
 
 def library(con):
     return {"actors": items(con, "actor"), "performances": [
-        {**{k: v for k, v in p.items() if k != "take"}, "duration": p["take"]["score"][-1]["t"]}
+        {**{k: v for k, v in p.items() if k != "take"}, "duration": p["duration"] if p.get("media") else p["take"]["score"][-1]["t"]}
         for p in items(con, "performance")], "projects": items(con, "project"),
         "exports": items(con, "export")[::-1], "voices": list(voices()) if os.environ.get("MINIMAX_API_KEY") else []}
 
 
 def validate_shot(con, s):
-    get(con, "performance", s["performance"])
+    performance = get(con, "performance", s["performance"])
+    if performance.get("media") and (s["amplitude"] != 1 or s["camera"] != "original"):
+        raise ValueError("视频片段只支持调速、字幕和配音，不能修改骨骼和机位")
     title(s["title"])
     if not re.fullmatch(r"[0-9a-f]{32}", s["id"]):
         raise ValueError("无效的镜头 ID")
@@ -165,53 +175,82 @@ def edit_take(source, s):
     return take
 
 
-def engine_run(args):
-    child_env = {k: v for k, v in os.environ.items() if not k.startswith("MINIMAX_")}
-    subprocess.run([str(ENGINE / "scripts/motion"), *map(str, args)], check=True, env=child_env)
-
-
-def ffmpeg(*args):
-    subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *map(str, args)], check=True)
-
-
-def probe(path):
-    return json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_format", "-show_streams",
-                                               "-of", "json", str(path)]))
+def add_generated(con, payload):
+    aid = ident()
+    with tempfile.TemporaryDirectory(dir=DATA) as tmp:
+        folder = Path(tmp) / aid
+        folder.mkdir()
+        info = snapshot(payload["run"], folder)
+        con.execute("BEGIN IMMEDIATE")
+        project = get(con, "project", payload["id"])
+        if project["revision"] != payload["revision"]:
+            raise ValueError("工程已更新，请刷新后重试")
+        if len(project["shots"]) >= 64:
+            raise ValueError("每个工程最多支持 64 镜")
+        name = info["name"]
+        put(con, "actor", aid, dict(id=aid, name=name, kind=info.pop("kind"), preview=aid))
+        put(con, "performance", aid, dict(info, id=aid, actor=aid, preview=aid, saved=False))
+        project["shots"].append(shot(aid, name))
+        project["revision"] += 1
+        put(con, "project", project["id"], project)
+        folder.rename(DATA / "assets" / aid)
+    return dict(id=aid, project=project["id"], revision=project["revision"], media=info["media"])
 
 
 def render(con, s):
     p = get(con, "performance", s["performance"])
-    take = edit_take(p["take"], s)
-    key = hashlib.sha256(packed(["motion-1", p["actor"], take]).encode()).hexdigest()
+    assets = DATA / "assets" / p["actor"]
+    if p.get("media"):
+        take = None
+        inputs = ["clip-v1", digest(assets / "preview.mp4"), s["tempo"]]
+    else:
+        take = edit_take(p["take"], s)
+        if take.get("background") == "transparent":
+            # Only the timeline copy is opaque. Keep the source and its hash intact.
+            take = dict(take, background="dark", ground_shadow=False)
+        files = [assets / name for name in ("actor.svg", "rig.json", "matte.png") if (assets / name).is_file()]
+        files.extend(asset_path(layer["asset"], DATA / "plates") for layer in take["layers"])
+        inputs = ["motion-2", engine_version, p["actor"], take, *map(digest, files)]
+    key = hashlib.sha256(packed(inputs).encode()).hexdigest()
     dest = DATA / "cache" / key
     if not (dest / "film.mp4").is_file():
         with tempfile.TemporaryDirectory(dir=dest.parent) as work:
             stage = Path(work) / "stage"
-            shutil.copytree(DATA / "assets" / p["actor"], stage)
-            for layer in take["layers"]:
-                if not layer["asset"].startswith("builtin:"):
-                    shutil.copyfile(DATA / "plates" / layer["asset"], stage / layer["asset"])
-            (stage / "take.json").write_text(packed(take))
-            (stage / "state.json").write_text('{"version":1,"stage":"bound"}')
-            engine_run(["finish", "--auto", "--job", stage])
+            if take is None:
+                stage.mkdir()
+                retime(assets / "preview.mp4", stage, s["tempo"])
+            else:
+                shutil.copytree(assets, stage, ignore=shutil.ignore_patterns("preview.mp4", "poster.jpg"))
+                for layer in take["layers"]:
+                    if not layer["asset"].startswith("builtin:"):
+                        shutil.copyfile(DATA / "plates" / layer["asset"], stage / layer["asset"])
+                (stage / "take.json").write_text(packed(take))
+                (stage / "state.json").write_text('{"version":1,"stage":"bound"}')
+                engine_run(["finish", "--auto", "--job", stage])
             ffmpeg("-i", stage / "film.mp4", "-frames:v", "1", "-vf", "scale=480:-2", stage / "poster.jpg")
             stage.rename(dest)
     return key, take
 
 
 def speech(text, voice, out):
-    key = os.environ.get("MINIMAX_API_KEY")
+    errors = configuration_errors(["MINIMAX_API_KEY"])
+    if errors:
+        raise ValueError(" ".join(errors))
+    key = os.environ["MINIMAX_API_KEY"].strip()
     voice_id = voices().get(voice)
-    if not key or not voice_id:
+    if not voice_id:
         raise ValueError("所选音色未在当前环境配置")
-    payload = {"model": "speech-2.8-hd", "text": text, "stream": False, "output_format": "hex",
+    payload = {"model": MINIMAX_MODEL, "text": text, "stream": False, "output_format": "hex",
                "voice_setting": {"voice_id": voice_id, "speed": 1, "vol": 1, "pitch": 0},
                "audio_setting": {"format": "mp3", "sample_rate": 32000, "channel": 1}}
-    host = "https://api.minimax.io" if os.environ.get("MINIMAX_REGION") == "intl" else "https://api.minimaxi.com"
-    req = Request(host + "/v1/t2a_v2", data=packed(payload).encode(),
-                  headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
-    with urlopen(req, timeout=90) as resp:
-        reply = json.load(resp)
+    try:
+        with requests.post(minimax_endpoint(), json=payload, headers={"Authorization": "Bearer " + key},
+                           timeout=(10, 90), allow_redirects=False) as resp:
+            if resp.status_code != 200:
+                raise ValueError(f"MiniMax 配音失败，HTTP {resp.status_code}")
+            reply = resp.json()
+    except requests.RequestException:
+        raise ValueError("MiniMax 配音请求失败，请检查网络和服务状态") from None
     if reply.get("base_resp", {}).get("status_code") != 0 or not reply.get("data", {}).get("audio"):
         raise ValueError("MiniMax 配音失败，请核对音色授权与账户状态")
     out.write_bytes(bytes.fromhex(reply["data"]["audio"]))
@@ -225,6 +264,7 @@ def stamp(seconds):
 def export(con, project):
     if not project["shots"]:
         raise ValueError("工程至少需要一个镜头")
+    size = SIZES[project.get("aspect", "16:9")]
     eid = ident()
     with tempfile.TemporaryDirectory(dir=DATA / "exports") as tmp:
         folder = Path(tmp)
@@ -248,7 +288,7 @@ def export(con, project):
                 inputs.extend(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"])
             chunk = folder / f"shot-{i}.mp4"
             ffmpeg(*inputs, "-map", "0:v:0", "-map", "1:a:0" if len(inputs) > 2 else "0:a:0",
-                   "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1",
+                   "-vf", f"scale={size}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={size}:(ow-iw)/2:(oh-ih)/2,setsar=1",
                    "-r", 24, "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-af", "apad",
                    "-ar", 48000, "-ac", 2, "-c:a", "aac", "-t", duration, chunk)
             chunks.append("file '" + chunk.name + "'")
@@ -312,11 +352,15 @@ def perform_job(op, payload, tid):
         with db() as con:
             if op == "export":
                 result = export(con, payload)
+            elif op == "add-generated":
+                result = add_generated(con, payload)
             elif op == "import":
                 result = import_actor(con, payload)
             else:
                 s = payload["shot"]
                 validate_shot(con, s)
+                if op == "save-performance" and get(con, "performance", s["performance"]).get("media"):
+                    raise ValueError("视频片段不能收藏为骨骼表演")
                 key, take = render(con, s)
                 result = {"preview": key}
                 if op == "save-performance":
@@ -338,10 +382,15 @@ def command(body):
         if op in ("new-project", "duplicate"):
             pid = ident()
             shots = []
+            aspect = body.get("aspect", "16:9")
             if op == "duplicate":
-                shots = get(con, "project", body["id"])["shots"]
+                origin = get(con, "project", body["id"])
+                shots = origin["shots"]
+                aspect = origin.get("aspect", "16:9")
                 shots = [dict(s, id=ident()) for s in shots]
-            p = {"id": pid, "name": title(body["name"]), "revision": 1, "shots": shots}
+            if aspect not in SIZES:
+                raise ValueError("无效的画幅")
+            p = {"aspect": aspect, "id": pid, "name": title(body["name"]), "revision": 1, "shots": shots}
             put(con, "project", pid, p)
             return p
         if op == "save":
@@ -353,10 +402,13 @@ def command(body):
                 raise ValueError("镜头列表无效，最多支持 64 镜")
             for s in shots:
                 validate_shot(con, s)
-            p.update(name=title(body["name"]), shots=shots, revision=p["revision"]+1)
+            aspect = body.get("aspect", p.get("aspect", "16:9"))
+            if aspect not in SIZES:
+                raise ValueError("无效的画幅")
+            p.update(aspect=aspect, name=title(body["name"]), shots=shots, revision=p["revision"]+1)
             put(con, "project", p["id"], p)
             return p
-        if op not in ("export", "preview", "save-performance", "import"):
+        if op not in ("export", "preview", "save-performance", "import", "add-generated"):
             raise ValueError("未知操作")
         if op == "export":
             p = get(con, "project", body["id"])
@@ -371,7 +423,23 @@ def command(body):
         return {"task": tid}
 
 
-class HTTP(SimpleHTTPRequestHandler):
+class StudioServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # The workbench binds a numeric loopback address. Avoid a blocking
+        # reverse DNS lookup before the local health check can run.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+class HTTP(web.StudioHandler):
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        if self.request_version == "HTTP/1.0":
+            self.protocol_version = "HTTP/1.0"
+            self.close_connection = True
+        return True
+
     def log_message(self, fmt, *args):
         pass
 
@@ -391,7 +459,9 @@ class HTTP(SimpleHTTPRequestHandler):
         expected = "http://" + self.headers.get("Host", "")
         if not self.valid_host() or self.headers.get("Origin", expected) != expected:
             return self.reply(403, {"error": "只接受本机 Studio 请求"})
-        if self.path != "/api/command" or self.headers.get_content_type() != "application/json":
+        if self.path != "/api/command":
+            return super().do_POST()
+        if self.headers.get_content_type() != "application/json":
             return self.reply(400, {"error": "无效的请求"})
         try:
             count = int(self.headers.get("Content-Length", "0"))
@@ -402,9 +472,22 @@ class HTTP(SimpleHTTPRequestHandler):
             self.reply(400, {"error": str(exc)})
 
     def do_GET(self):
+        if not self._local_request():
+            return
         if not self.valid_host():
             return self.reply(403, {"error": "无效的主机名"})
-        path = urlsplit(self.path).path
+        url = urlsplit(self.path)
+        path = url.path
+        # Bookmarks made before the editor moved still open the import dialog.
+        if path in ("/", "/index.html") and url.query:
+            clip = parse_qs(url.query).get("clip")
+            if clip:
+                self.send_response(302)
+                self.send_header("Location", "/editor?" + urlencode({"clip": clip[0]}))
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
         if path == "/api/library":
             with db() as con:
                 return self.reply(200, library(con))
@@ -412,8 +495,10 @@ class HTTP(SimpleHTTPRequestHandler):
             with LOCK:
                 return self.reply(200, TASKS.get(path.split("/")[-1], {"status": "error", "error": "任务不存在"}))
         target = None
-        if path in ("/", "/index.html", "/style.css", "/app.js"):
-            target = ROOT / "web" / (path[1:] or "index.html")
+        if path == "/editor":
+            target = ROOT / "web" / "index.html"
+        elif path in ("/style.css", "/app.js"):
+            target = ROOT / "web" / path[1:]
         m = re.fullmatch(r"/media/([a-z0-9-]+)/(poster.jpg|film.mp4|project.json|captions.srt)", path)
         if m:
             key, name = m.groups()
@@ -426,6 +511,8 @@ class HTTP(SimpleHTTPRequestHandler):
                 target = DATA / "exports" / key / name
                 if not target.exists() and name in ("poster.jpg", "film.mp4"):
                     target = DATA / "assets" / key / ("preview.mp4" if name == "film.mp4" else name)
+        if target is None and not path.startswith("/media/"):
+            return super().do_GET()
         if not target or not target.is_file():
             return self.reply(404, {"error": "文件不存在"})
         self.send_file(target)
@@ -453,6 +540,8 @@ class HTTP(SimpleHTTPRequestHandler):
         self.send_response(206 if requested else 200)
         if requested:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        if path.parent == ROOT / "web":
+            self.send_header("Cache-Control", "no-cache")
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Type", mimetypes.guess_type(str(path))[0] or "application/octet-stream")
         self.send_header("Content-Length", str(end - start + 1))
@@ -475,20 +564,30 @@ class HTTP(SimpleHTTPRequestHandler):
 def main():
     ap = argparse.ArgumentParser(description="Unlimited Studio")
     ap.add_argument("--open", action="store_true", help="启动后打开默认浏览器")
+    ap.add_argument("--host", choices=("localhost", "127.0.0.1"), default="127.0.0.1", help="仅监听本机回环地址")
     ap.add_argument("--port", type=int, default=7816)
     args = ap.parse_args()
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         ap.error("Studio 需要 FFmpeg 和 ffprobe 进行合片")
+    return serve(args.port, args.open)
+
+
+def serve(port, launch=False):
+    require_engine()
+    web.load_env()
     init()
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), HTTP)
+    web.RUNS_ROOT.mkdir(parents=True, exist_ok=True)
+    web._load_persisted_jobs()
+    server = StudioServer(("127.0.0.1", port), HTTP)
     port = server.server_address[1]
     server.allowed = {f"{host}:{port}" for host in ("localhost", "127.0.0.1")}
     address = f"http://127.0.0.1:{port}"
     print(f"Unlimited Studio · {address}", flush=True)
-    if args.open:
+    if launch:
         webbrowser.open(address)
     with server:
         server.serve_forever()
+    return 0
 
 
 if __name__ == "__main__":

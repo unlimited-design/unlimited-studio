@@ -1,0 +1,77 @@
+name: Studio and Motion integration
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      motion_ref:
+        description: "Full Motion commit SHA (defaults to MOTION_REF or the pinned revision)"
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  studio:
+    runs-on: ubuntu-latest
+    env:
+      MOTION_REF: ${{ inputs.motion_ref || vars.MOTION_REF || '1780bc68d1751f59efc5d1d8b21ba94c50879f04' }}
+      UNLIMITED_MOTION_ROOT: ${{ github.workspace }}/unlimited-motion-core
+      UNLIMITED_STUDIO_HOME: ${{ github.workspace }}/test-home
+    defaults:
+      run:
+        working-directory: unlimited-studio
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: unlimited-studio
+          persist-credentials: false
+      - name: Require a pinned Motion revision
+        run: |
+          if [[ ! "$MOTION_REF" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Set MOTION_REF to the full commit SHA of a compatible Motion v1 build. See docs/validation.md."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          repository: unlimited-design/unlimited-motion
+          ref: ${{ env.MOTION_REF }}
+          path: unlimited-motion-core
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify Motion revision, interface and private package inputs
+        run: |
+          test "$(git -C "$UNLIMITED_MOTION_ROOT" rev-parse HEAD)" = "$MOTION_REF"
+          python scripts/package_studio.py --check
+          echo "Studio $(git rev-parse HEAD) · Motion $MOTION_REF · interface v1" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg librsvg2-bin
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pip check
+      - run: python -m pytest -q tests test_studio.py test_integration.py
+      - run: node --test tests/js/*.test.mjs
+      - run: node scripts/check_studio_queue.mjs
+      - name: Launch the private source package without a checkout override
+        run: |
+          python scripts/package_studio.py "$RUNNER_TEMP/studio.tar.gz"
+          mkdir "$RUNNER_TEMP/package"
+          tar -xzf "$RUNNER_TEMP/studio.tar.gz" -C "$RUNNER_TEMP/package"
+          unset UNLIMITED_MOTION_ROOT
+          export UNLIMITED_STUDIO_HOME="$RUNNER_TEMP/package-data"
+          export UNLIMITED_MOTION_HOME="$RUNNER_TEMP/package-cache"
+          app="$RUNNER_TEMP/package/unlimited-studio"
+          python -m venv "$app/.venv"
+          export PATH="$app/.venv/bin:$PATH"
+          python -m pip install -r "$app/requirements.txt"
+          python -m pip check
+          node scripts/check_project.mjs "$RUNNER_TEMP/package"
+          "$app/scripts/studio" &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl -fsS --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:7816/healthz
+          node scripts/check_local_studio.mjs
+          node scripts/check_cloud_config.mjs http://127.0.0.1:7816 --empty
+          node scripts/check_svg_choices.mjs
