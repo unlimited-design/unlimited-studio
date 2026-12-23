@@ -17,7 +17,7 @@
 ```sh
 (
   set -e
-  MOTION_REF="${MOTION_REF:-8d02d03e47dfa968a2d71568820a5eec7b540140}"
+  MOTION_REF="${MOTION_REF:-1780bc68d1751f59efc5d1d8b21ba94c50879f04}"
   git clone https://github.com/unlimited-design/unlimited-motion.git unlimited-motion-core
   git -C unlimited-motion-core checkout --detach "$MOTION_REF"
   test "$(git -C unlimited-motion-core rev-parse HEAD)" = "$MOTION_REF"

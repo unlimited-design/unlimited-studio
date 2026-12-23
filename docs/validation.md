@@ -2,7 +2,7 @@
 
 ## 配套提交和 CI
 
-本版默认配套 [Motion `8d02d03e47dfa968a2d71568820a5eec7b540140`](https://github.com/unlimited-design/unlimited-motion/commit/8d02d03e47dfa968a2d71568820a5eec7b540140)。工作流和 README 的安装命令都固定到该提交。
+本版默认配套 [Motion `1780bc68d1751f59efc5d1d8b21ba94c50879f04`](https://github.com/unlimited-design/unlimited-motion/commit/1780bc68d1751f59efc5d1d8b21ba94c50879f04)。工作流和 README 的安装命令都固定到该提交。
 
 1. 从 Motion 的接口 v1 提交运行引擎测试。在该仓库用 `git rev-parse HEAD` 取得完整提交 SHA。确认提交已能从组织的 Motion 仓库检出。
 2. CI 优先使用手动运行时的 `motion_ref`，其次使用 GitHub Actions 变量 `MOTION_REF`。两者都未指定时，使用工作流中固定的提交。分支名或缩写会在拉取引擎前被拒绝。

@@ -14,7 +14,7 @@ jobs:
   studio:
     runs-on: ubuntu-latest
     env:
-      MOTION_REF: ${{ inputs.motion_ref || vars.MOTION_REF || '8d02d03e47dfa968a2d71568820a5eec7b540140' }}
+      MOTION_REF: ${{ inputs.motion_ref || vars.MOTION_REF || '1780bc68d1751f59efc5d1d8b21ba94c50879f04' }}
       UNLIMITED_MOTION_ROOT: ${{ github.workspace }}/unlimited-motion-core
       UNLIMITED_STUDIO_HOME: ${{ github.workspace }}/test-home
     defaults:
