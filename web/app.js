@@ -122,10 +122,15 @@ async function generated(runId) {
     clips.map(x=>btn('use-generated',esc(x.title)+'<small>'+seconds(x.duration)+' · '+(x.planner==='agent'?'可编辑表演':'视频片段')+'</small>',x.id)).join('') :
     '<p>暂时没有可添加的成片。<a href="/create">新建生成</a></p>');
 }
+function setBusy(value) {
+  busy=value;
+  $('#inspector').inert=value;
+  $('#aspect').disabled=value;
+  $('[data-act="export"]').disabled=value;
+}
 async function act(action,id){
   if(busy)return;
-  busy=true;
-  $('#inspector').inert=true;
+  setBusy(true);
   try{
     if (!project) return;
     readShot();
@@ -175,7 +180,7 @@ async function act(action,id){
       if(!f||!name||f.size>12*1024**2)throw Error('请填写角色名称并选择 12 MB 以内的图片');
       const encoded=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]);r.onerror=rej;r.readAsDataURL(f);});
       $('#modal').close();await task('import',{name,kind,suffix:f.name.split('.').pop(),data:encoded},'正在准备角色和第一段表演…');await reload(project.id);note('已加入角色库');}
-  }catch(e){note(e.message||String(e));}finally{busy=false;$('#inspector').inert=false;}
+  }catch(e){note(e.message||String(e));}finally{setBusy(false);}
 }
 function historyView(){open('导出记录',lib.exports.filter(x=>x.project===project.id).map(x=>'<div class="historyrow"><b>'+esc(x.name)+'</b><small>v'+x.revision+' · '+seconds(x.duration)+'</small><a class="action" download="film.mp4" href="'+media(x.id,'film.mp4')+'">MP4 ↓</a><a class="action" download="project.json" href="'+media(x.id,'project.json')+'">工程 ↓</a></div>').join('')||'<p class="empty">这个工程还没有导出影片。</p>');}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)act(b.dataset.act,b.dataset.id);});

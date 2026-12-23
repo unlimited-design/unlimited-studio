@@ -69,11 +69,25 @@ try {
   await wait(()=>js(`document.querySelector('#projectName').textContent==='镜头测试' && !!document.querySelector('#gain')?.disabled`));
   assert.equal(await js(`document.querySelectorAll('#strip .clip').length`),1);
   assert.equal(await js(`document.querySelector('#camera').disabled`),true);
-  await js(`document.querySelector('#aspect').value='9:16';document.querySelector('#aspect').dispatchEvent(new Event('change'))`);
-  await wait(async()=> (await request('/api/library')).projects.find(x=>x.id===p.id).aspect==='9:16');
+  // The server can persist the new aspect before the editor receives the
+  // updated revision. Wait for the editor to accept the next command.
+  assert.equal(await js(`(()=>{
+    const aspect=document.querySelector('#aspect');
+    aspect.value='9:16';
+    aspect.dispatchEvent(new Event('change'));
+    return aspect.disabled && document.querySelector('[data-act="export"]').disabled;
+  })()`),true);
+  await wait(()=>js(`!document.querySelector('[data-act="export"]').disabled && !document.querySelector('#aspect').disabled`));
+  assert.equal((await request('/api/library')).projects.find(x=>x.id===p.id).aspect,'9:16');
   if(process.argv[3]) await writeFile(join(process.argv[3],'editor.png'),await tab.screenshotPng());
-  await js(`document.querySelector('[data-act="export"]').click()`);
-  await wait(async()=> (await request('/api/library')).exports.some(x=>x.project===p.id));
+  assert.equal(await js(`(()=>{
+    const button=document.querySelector('[data-act="export"]');
+    button.click();
+    return button.disabled;
+  })()`),true);
+  await wait(()=>js(`!document.querySelector('[data-act="export"]').disabled`));
+  assert.ok(await js(`!!document.querySelector('#modal[open] a[download="film.mp4"]')`),
+            await js(`document.querySelector('#status').textContent`));
   const record=(await request('/api/library')).exports.find(x=>x.project===p.id);
   const video=await fetch(url+'/media/'+record.id+'/film.mp4',{headers:{Range:'bytes=0-31'}});
   assert.equal(video.status,206);
