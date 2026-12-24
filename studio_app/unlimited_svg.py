@@ -1,4 +1,4 @@
-"""Qianfan Unlimited-SVG (image -> clean self-contained SVG) integration for Open Motion."""
+"""Qianfan Unlimited-SVG (image -> clean self-contained SVG) integration for Unlimited Studio."""
 from __future__ import annotations
 
 import base64

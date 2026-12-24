@@ -79,7 +79,7 @@ DeepSeek 与 GPT 的授权分开。使用 DeepSeek、原图运镜和 Edge-TTS只
 
 ## 自动绑定
 
-打开 Open Motion Studio 的 `/rig` 页面，默认走本机推理。将合法取得的权重放到 `~/.cache/rtmlib/hub/checkpoints/`。
+打开 Unlimited Studio 的 `/rig` 页面，默认走本机推理。将合法取得的权重放到 `~/.cache/rtmlib/hub/checkpoints/`。
 
 | 任务 | 文件 |
 | --- | --- |

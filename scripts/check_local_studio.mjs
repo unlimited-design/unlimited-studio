@@ -16,6 +16,8 @@ async function waitFor(expression) {
 }
 
 async function checkTabs() {
+  assert.equal(await check('document.querySelector("header h1").textContent'), 'Unlimited Studio');
+  assert.match(await check('document.title'), /Unlimited Studio/);
   const tabs = await check(`Array.from(document.querySelectorAll('header nav a'))
     .filter(a => a.getClientRects().length).map(a => [a.pathname, a.innerText.trim()])`);
   assert.deepEqual(tabs, [
@@ -58,7 +60,6 @@ try {
   assert.deepEqual(await check(`[location.pathname,document.querySelector('.view.active').id,
     document.querySelector('nav [aria-current=page]').pathname,getComputedStyle(document.documentElement).colorScheme]`),
     ['/','view-create','/create','dark']);
-  assert.equal(await check('document.querySelector("h1").textContent'), 'Open Motion Studio');
   assert.equal(await check('document.querySelectorAll("input[type=password]").length'), 0);
   assert.deepEqual(await check("Array.from(document.querySelectorAll('#in-provider option'), o=>o.value)"),
                    ['openrouter', 'deepseek']);
@@ -83,7 +84,7 @@ try {
   await tab.send('Page.navigate', {url:base + '/create#tech'});
   await waitFor("location.hash === '#tech' && !!document.querySelector('nav [data-tab=create][aria-current=page]')");
   assert.equal(await check("document.querySelector('.view.active').id"), 'view-create');
-  console.log('Open Motion Studio OK: home, desktop/mobile editor and dialogs, creation modes, library, rig, legacy link fallback');
+  console.log('Unlimited Studio OK: home, desktop/mobile editor and dialogs, creation modes, library, rig, legacy link fallback');
 } finally {
   await tab.close();
 }

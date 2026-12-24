@@ -1,4 +1,4 @@
-"""Offline unit tests for Open Motion (anchors, L1 sandbox, L2 Chromium BBox audit, CDP+FFmpeg render)."""
+"""Offline unit tests for Unlimited Studio (anchors, L1 sandbox, L2 Chromium BBox audit, CDP+FFmpeg render)."""
 from __future__ import annotations
 
 import json

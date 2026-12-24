@@ -6,9 +6,9 @@
 
 1. 从 Motion 的接口 v1 提交运行引擎测试。在该仓库用 `git rev-parse HEAD` 取得完整提交 SHA。确认提交已能从组织的 Motion 仓库检出。
 2. CI 优先使用手动运行时的 `motion_ref`，其次使用 GitHub Actions 变量 `MOTION_REF`。两者都未指定时，使用工作流中固定的提交。分支名或缩写会在拉取引擎前被拒绝。
-3. 在 Actions 的 **Studio and Motion integration** 成功运行记录中查看任务摘要，核对 Studio 与 Motion 的两个 SHA。发布时把这对版本写入私有发布说明。若 Motion 经 squash 合并后 SHA 变化，请同步更新工作流、安装命令和这里的配套提交，检查是否设置了覆盖变量并重跑。
+3. 在 Actions 的 **Studio and Motion integration** 成功运行记录中查看任务摘要，核对 Studio 与 Motion 的两个 SHA。在发布说明中列出这两个提交号，方便用户复现联调环境。若 Motion 经 squash 合并后 SHA 变化，请同步更新工作流、安装命令和这里的配套提交，检查是否设置了覆盖变量并重跑。
 
-本地只需指定 `UNLIMITED_MOTION_ROOT` 或使用并排目录。源码检出后可先在 Studio 根目录执行 `python3.12 scripts/package_studio.py --check`。这一步用标准库检查接口、命令和两仓打包清单，无法验证尚未发布的远端提交。通过后再安装依赖。解压好的私有发行包已包含配套引擎，直接按 README 安装。
+本地只需指定 `UNLIMITED_MOTION_ROOT` 或使用并排目录。源码检出后可先在 Studio 根目录执行 `python3.12 scripts/package_studio.py --check`。这一步用标准库检查接口、命令和两仓打包清单，无法验证尚未发布的远端提交。通过后再安装依赖。双仓源码包已包含配套引擎，解压后按 [README](../README.md#打开工作台) 安装。
 
 ## 隔离测试
 
@@ -62,7 +62,7 @@ DeepSeek 测试使用模拟回包，检查官方地址与密钥隔离、缩略�
 
 ## 工作台源码包
 
-**此归档包含私有 Studio 源码。仅限内部授权分发，请勿上传到公开仓库、公开 Release 或公开构建产物。**
+双仓源码包包含 Unlimited Studio 和配套的 Unlimited Motion。发布前请核对两个项目的 `LICENSE` 和 `THIRD_PARTY_NOTICES.md`，确认归档中没有 `.env`、密钥、用户素材、任务记录、模型权重或本机缓存。
 
 ```sh
 mkdir -p dist
@@ -80,7 +80,7 @@ tar -xzf dist/studio.tar.gz -C dist/check
 )
 ```
 
-打包命令会拒绝覆盖已有文件。发布包只包含工作台运行依赖的源码、素材、配置样例、安装说明和许可。解压后包含并排的 `unlimited-studio/` 和 `unlimited-motion/`。进入前者按 README 启动。源码包包含私有工作台，仅供有权限的人员使用。修改运行文件清单时同步更新 `scripts/sources.json`。验证时检查归档里没有本机密钥、运行目录、模型或缓存。仓库中的测试、持续集成和打包脚本仅用于开发。
+打包脚本按 `scripts/sources.json` 收集运行所需的源码、示例素材、`.env.example`、文档和许可文件，并拒绝覆盖已有归档。新增或移除运行文件时，请同步更新清单。测试、CI 和打包脚本保留在开发仓库中。
 
 ## 视觉验收
 

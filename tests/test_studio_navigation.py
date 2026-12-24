@@ -29,6 +29,7 @@ class StudioNavigationTests(unittest.TestCase):
                        UNLIMITED_MOTION_ROOT=str(ENGINE), PYTHONDONTWRITEBYTECODE="1")
             result = subprocess.run([ROOT / "scripts/studio", "--help"], cwd=folder, env=env,
                                     capture_output=True, text=True, timeout=30, check=True)
+            self.assertIn("Unlimited Studio", result.stdout)
             for flag in ("--host", "--port", "--open"):
                 self.assertIn(flag, result.stdout)
             broken = Path(folder) / "old"
@@ -52,7 +53,7 @@ class StudioNavigationTests(unittest.TestCase):
                 for path in ("/", "/index.html", "/create", "/library", "/rig"):
                     with self.subTest(path=path), urlopen(base + path, timeout=3) as response:
                         page = response.read().decode()
-                        self.assertIn("<h1>Open Motion Studio</h1>", page)
+                        self.assertIn("<h1>Unlimited Studio</h1>", page)
                         for name in ("create", "library", "rig"):
                             self.assertIn(f'id="view-{name}"', page)
                         for removed in ("video40", "view-tech", "syncTechPlayer", "技术方案", "40 题测试集"):

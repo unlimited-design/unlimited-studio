@@ -1,4 +1,4 @@
-# Open Motion Studio
+# Unlimited Studio
 
 用文字、图片或 SVG 制作动画，管理成片和精修单个镜头。自动骨骼支持本机推理和可选的 API 识别。
 

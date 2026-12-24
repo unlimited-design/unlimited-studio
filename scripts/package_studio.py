@@ -1,4 +1,4 @@
-"""Build a private, source-only Studio distribution with the compatible engine."""
+"""Package the source files for Unlimited Studio and its compatible Unlimited Motion engine."""
 import argparse
 import json
 from pathlib import Path
@@ -19,7 +19,7 @@ def inputs():
             if (not path.is_file() or path.resolve() != path or not path.is_relative_to(base)
                     or ".." in path.parts or Path(rel).is_absolute()
                     or any(p.startswith(".") and p != ".env.example" for p in Path(rel).parts)):
-                raise ValueError(f"Missing or invalid private package input: {name}/{rel}")
+                raise ValueError(f"Missing or invalid source package input: {name}/{rel}")
             yield path, f"{name}/{rel}"
 
 
@@ -39,9 +39,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true", help="validate both source trees without writing an archive")
-    mode.add_argument("target", nargs="?", help="new private .tar.gz archive")
+    mode.add_argument("target", nargs="?", help="path for a new .tar.gz source archive")
     args = parser.parse_args()
     if args.check:
-        print(f"Motion v1 · {len(list(inputs()))} private package inputs verified")
+        print(f"Motion v1 · {len(list(inputs()))} source package inputs verified")
     else:
         build(args.target)

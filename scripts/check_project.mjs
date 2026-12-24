@@ -1,4 +1,4 @@
-// Exercise only a freshly unpacked private bundle. The home is always temporary.
+// Exercise only a freshly unpacked Studio source package. The home is always temporary.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
