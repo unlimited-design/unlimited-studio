@@ -13,7 +13,9 @@ import tempfile
 import threading
 import time
 
-from . import RUNNER_DIR, creative, llm
+from . import RUNNER_DIR, creative, llm, tts
+from .cloud_config import configuration_errors
+from .generation_options import voice_service
 
 SCENES = {"plum": "红梅花窗", "jade": "翠竹月影", "night": "星夜花灯"}
 MOTIONS = {"butterfly": "追蝶微笑", "nod": "点头致意", "blink": "轻眨浅笑"}
@@ -80,12 +82,22 @@ def design(raw, note):
     return _validated(data), receipt
 
 
-def program(art, profile, scene, motion):
+def program(art, profile, scene, motion, speech=None):
     if scene not in SCENES or motion not in MOTIONS:
         raise ValueError("请选择可用的剪纸场景与动作")
-    args = json.dumps([_validated(profile), scene, motion], separators=(",", ":"))
+    args = json.dumps([_validated(profile), scene, motion, speech], separators=(",", ":"), allow_nan=False)
     # The renderer runs a classic script. Older frozen drafts have no export.
-    return art.removeprefix("export ") + "\nconst {TRACKS,render,preview}=paperPortrait(..." + args + ");\n"
+    return _classic(art) + "\nconst {TRACKS,render,preview}=paperPortrait(..." + args + ");\n"
+
+
+def _classic(art):
+    return art.replace("export function ", "function ")
+
+
+def portrait_svg(profile):
+    """Rebuild the approved, transparent proof from local drawing primitives only."""
+    args = json.dumps(_validated(profile), separators=(",", ":"))
+    return proof(_classic(_ART.read_text(encoding="utf-8")) + "\nconst {preview}=portraitRig(" + args + ");\n")
 
 
 def proof(source):
@@ -111,7 +123,7 @@ def _worker(token, raw, note):
     try:
         profile, receipt = design(raw, note)
         art = _ART.read_text(encoding="utf-8")
-        svg = proof(program(art, profile, "plum", "butterfly"))
+        svg = portrait_svg(profile)
         result = dict(status="ready", svg=svg, sha=llm.sha256_text(svg),
                       profile=profile, model=receipt, art=art)
     except Exception as exc:
@@ -128,6 +140,8 @@ def _worker(token, raw, note):
 
 def start(body):
     global _BUSY
+    if body.get("presenter") and body.get("approved_services") != ["creative"]:
+        raise ValueError("请单独确认本次人像识图服务")
     note = body.get("note", "")
     if not isinstance(note, str) or len(note) > 400:
         raise ValueError("造型要求最多 400 字")
@@ -165,11 +179,47 @@ def _match(draft, body):
         raise ValueError("请先预览当前版本的 Q 版人像")
 
 
+def confirmed_character(body):
+    """Copy only a verified drawing. Keep the photo and bearer token out of jobs."""
+    with _LOCK:
+        draft = _get(body)
+        _match(draft, body)
+        if draft["status"] != "confirmed":
+            raise ValueError("请先确认使用当前人像")
+        return {"profile": _validated(draft["profile"]), "sha": draft["sha"]}
+
+
+def _restore_character(body):
+    """Reissue a short-lived proof for saved style fields, never for uploaded markup."""
+    profile = _validated(body.get("profile"))
+    svg = portrait_svg(profile)
+    sha = llm.sha256_text(svg)
+    if body.get("sha") != sha:
+        raise ValueError("本机保存的造型与当前画稿不一致，请重新绘制")
+    token = secrets.token_urlsafe(32)
+    with _LOCK:
+        if len(_DRAFTS) >= 128:
+            raise ValueError("人像预览繁忙，请稍后重试")
+        expiry = threading.Timer(TTL, _forget, args=(token,))
+        expiry.daemon = True
+        _DRAFTS[token] = dict(status="ready", expires=time.monotonic()+TTL, timer=expiry,
+                              profile=profile, svg=svg, sha=sha, presenter_only=True,
+                              model=dict(provider="本机", actual_model="已保存的讲解员"))
+        expiry.start()
+    return dict(token=token, ttl=TTL)
+
+
 def draft_action(action, body):
     if not isinstance(body, dict):
         raise ValueError("需要有效的人像请求")
     if action == "start":
         return start(body)
+    if action == "save":
+        return confirmed_character(body)
+    if action == "restore":
+        return _restore_character(body)
+    if action == "preflight":
+        return voice_preflight(body.get("tts", "none"))
     with _LOCK:
         draft = _get(body)
         if action == "discard":
@@ -193,6 +243,37 @@ def draft_action(action, body):
         raise ValueError("无效的人像操作")
 
 
+def voice_preflight(engine):
+    if engine == "none":
+        return {"services": [], "errors": []}
+    service = voice_service(engine, content="角色台词")
+    errors = configuration_errors([service["key"]])
+    from motion import speaker_rig
+    if not hasattr(speaker_rig, "portrait_speech_drive"):
+        errors.append("请先更新配套的 Motion 引擎并重启工作台，再生成有声人像。")
+    return {"services": [service], "errors": errors}
+
+
+def _voice_request(body):
+    engine = body.get("tts", "none")
+    line = body.get("dialogue", "")
+    if not isinstance(line, str) or len(line.strip()) > 60:
+        raise ValueError("角色台词最多 60 字")
+    line = line.strip()
+    if engine == "none":
+        if line:
+            raise ValueError("请为角色台词选择配音引擎")
+        return engine, ""
+    report = voice_preflight(engine)
+    if not any(ch.isalnum() for ch in line):
+        raise ValueError("请填写要朗读的台词")
+    if report["errors"]:
+        raise ValueError(" ".join(report["errors"]))
+    if body.get("cloud_consent") is not True or body.get("approved_services") != [engine]:
+        raise ValueError("请单独确认所选的在线配音服务")
+    return engine, line
+
+
 def submit(body, enqueue):
     if not isinstance(body, dict):
         raise ValueError("需要有效的成片请求")
@@ -204,19 +285,63 @@ def submit(body, enqueue):
         _match(draft, body)
         if draft["status"] != "confirmed" or body.get("share") is not True:
             raise ValueError("请先确认人像并同意把成片加入工作台")
-        pair = (scene, motion)
+        if draft.get("presenter_only"):
+            raise ValueError("请在常规生成中使用已保存的讲解员")
+        engine, line = _voice_request(body)
+        pair = (scene, motion, engine, line)
         previous = draft.setdefault("jobs", {}).get(pair)
         if previous and previous["status"] != "failed":
             return previous.copy()
         label = SCENES[scene] + " · " + MOTIONS[motion]
+        if line:
+            label += " · " + ("Edge-TTS" if engine == "edge" else "MiniMax")
         cfg = dict(preset="paper", label=label, provider=draft["model"]["provider"],
                    model=draft["model"]["actual_model"], engine="Q 版剪纸 · " + label,
-                   aspect="16:9", duration=12, scene=scene, motion=motion, portrait_sha256=draft["sha"])
+                   aspect="16:9", duration=12, scene=scene, motion=motion, tts=engine,
+                   portrait_sha256=draft["sha"])
         # Never serialize the access token, the model's visual description, or the proof.
         frozen = {k: draft[k] for k in ("model", "profile", "art", "svg")}
+        frozen["dialogue"] = line
         job = enqueue({"topic": cfg["engine"]}, creative_mode=True, portrait=(cfg, frozen))
         draft["jobs"][pair] = job
         return job.copy()
+
+
+def _voice_track(folder, engine, line):
+    from motion.speaker_rig import portrait_speech_drive
+
+    wav = folder / "voice.wav"
+    # The paper doors cover the face at first. Use the same padded clock for
+    # word boundaries, animation samples and the audio stream.
+    try:
+        if engine == "edge":
+            audio = tts.synthesize_edge(line, wav, pad_head_s=2, pad_tail_s=.25)
+        elif engine == "minimax":
+            audio = tts.synthesize_minimax(line, wav, voice=tts.MINIMAX_FEMALE_SWEET_VOICE,
+                                           pad_head_s=2, pad_tail_s=.25)
+        else:
+            raise ValueError("未知配音引擎")
+    except Exception:
+        raise RuntimeError("在线配音失败，请检查所选服务和网络后重试") from None
+    if audio["duration"] > 12:
+        raise ValueError("台词朗读时间过长，请缩短台词后重试，建议 30 字以内")
+    drive = portrait_speech_drive(wav, audio["words"], 12, fps=30)
+    info = dict(engine=engine, voice=audio["voice"], word_count=len(audio["words"]),
+                speech_duration=audio["speech_duration"], frames=len(drive),
+                speaking_frames=sum(pose["open"] > 0 for pose in drive))
+    return wav, drive, info
+
+
+def _mux(film, wav):
+    from motion.settings import render_env
+
+    output = film.with_name("voiced.mp4")
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(film), "-i", str(wav),
+                    "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
+                    "-b:a", "128k", "-af", "apad", "-t", "12", "-movflags", "+faststart", str(output)],
+                   env=render_env(), capture_output=True, check=True, timeout=60)
+    creative.verify_film(output, voiced=True)
+    return output
 
 
 def run(topic, frozen, cfg, dest, progress):
@@ -224,12 +349,21 @@ def run(topic, frozen, cfg, dest, progress):
     src = program(frozen["art"], frozen["profile"], cfg["scene"], cfg["motion"])
     if proof(src) != frozen["svg"] or llm.sha256_text(frozen["svg"]) != cfg["portrait_sha256"]:
         raise RuntimeError("人像与确认版本不符，已停止")
-    progress("准备剪纸场景与动作", 42)
     with tempfile.TemporaryDirectory(prefix="q-paper-") as td:
         folder = Path(td).resolve()
+        voice = None
+        if cfg.get("tts", "none") != "none":
+            progress("合成配音与计算口型", 28)
+            wav, drive, voice = _voice_track(folder, cfg["tts"], frozen["dialogue"])
+            src = program(frozen["art"], frozen["profile"], cfg["scene"], cfg["motion"], drive)
+        progress("准备剪纸场景与动作", 42)
         (folder / "model.js").write_text(src)
         with creative._RENDER:
             film, stats = creative.render(folder, "paper", progress)
+        if voice:
+            progress("合成并核验音画", 98)
+            film = _mux(film, wav)
+            stats["speech"] = voice
         shutil.copyfile(film, dest / "film.part")
         ev = dict(topic=topic, mode="creative", image_mode=cfg["engine"], settings=cfg,
                   model=frozen["model"], render=stats, confirmed_svg_sha256=cfg["portrait_sha256"],

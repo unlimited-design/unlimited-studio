@@ -64,33 +64,23 @@ class CloudConfigTests(TestCase):
                                            engine="mlx-q8", recognizer="local", planner="local"))
         self.assertEqual(info, dict(services=[], errors=[]))
 
-    def test_minimax_region_shared_by_generation_and_editor(self):
-        import studio
+    def test_minimax_region_for_generation_and_speech_changes(self):
         from studio_app import tts
-
-        output = self.root / "editor.mp3"
         for region, hostname in (("", "api.minimax.cn"), ("cn", "api.minimax.cn"),
                                  ("intl", "api.minimax.io"), (" INTL ", "api.minimax.io")):
             with self.subTest(region=region), patch.dict(os.environ, MINIMAX_REGION=region,
-                    MINIMAX_API_KEY="example-test-key", MINIMAX_VOICES_JSON='{"test":"voice"}'), \
-                    patch("requests.post") as post:
-                response = post.return_value.__enter__.return_value
-                response.status_code = 200
-                response.json.return_value = {"base_resp": {"status_code": 0}, "data": {"audio": "1234"}}
-                studio.speech("test", "test", output)
-                self.assertEqual(output.read_bytes(), bytes.fromhex("1234"))
-                response.status_code = 302
+                    MINIMAX_API_KEY="example-test-key"), patch("requests.post") as post:
+                post.return_value.__enter__.return_value.status_code = 302
                 with self.assertRaisesRegex(RuntimeError, "HTTP 302"):
                     tts.synthesize_minimax("test", self.root / "generation.wav")
-                self.assertEqual(post.call_count, 2)
-                for call, stream in zip(post.call_args_list, (False, True)):
-                    self.assertEqual(call.args[0], f"https://{hostname}/v1/t2a_v2")
-                    self.assertIs(call.kwargs["allow_redirects"], False)
-                    self.assertIs(call.kwargs["json"]["stream"], stream)
-                    self.assertEqual(call.kwargs["json"]["model"], tts.MINIMAX_MODEL)
+                self.assertEqual(post.call_count, 1)
+                call = post.call_args
+                self.assertEqual(call.args[0], f"https://{hostname}/v1/t2a_v2")
+                self.assertIs(call.kwargs["allow_redirects"], False)
+                self.assertIs(call.kwargs["json"]["stream"], True)
+                self.assertEqual(call.kwargs["json"]["model"], tts.MINIMAX_MODEL)
 
     def test_bad_region_blocks_only_minimax_before_network(self):
-        import studio
         from studio_app import tts
 
         (self.root / ".env").write_text("MINIMAX_API_KEY=example-test-key\nMINIMAX_REGION=typo\n"
@@ -98,8 +88,8 @@ class CloudConfigTests(TestCase):
         settings.load_env()
         self.assertIn("MINIMAX_REGION", web._preflight({"tts": "minimax"})["errors"][0])
         self.assertFalse(web._preflight({"tts": "edge"})["errors"])
-        with self.assertRaisesRegex(ValueError, "MINIMAX_REGION"):
-            studio.speech("test", "test", self.root / "editor.mp3")
+        self.assertIn("MINIMAX_REGION", str(web._preflight(dict(edit=True, edit_kind="speech",
+                      tts="minimax", voice=tts.MINIMAX_DEFAULT_VOICE, text="test"))["errors"]))
         with self.assertRaisesRegex(ValueError, "MINIMAX_REGION"):
             tts.synthesize_minimax("test", self.root / "generation.wav")
 

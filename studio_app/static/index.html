@@ -92,24 +92,52 @@
     }
 
     video { width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; background: #050811; }
-    .lib-grid { display: grid; grid-template-columns: 340px 1fr; gap: 20px; align-items: start; }
-    @media (max-width: 960px) { .lib-grid { grid-template-columns: 1fr; } }
-    .run-list { display: flex; flex-direction: column; gap: 8px; max-height: 76vh; overflow-y: auto; }
-    .run-row {
-      padding: 12px; border-radius: 12px; cursor: pointer;
-      background: var(--panel); border: 1px solid var(--border);
-      transition: border-color .15s;
+    .lib-grid { display:grid; grid-template-columns: 290px minmax(0,1fr); gap:20px; align-items:start; }
+    .lib-grid aside { position:sticky; top:90px; min-width:0; }
+    .library-title { font-size:18px; margin:0 0 14px; }
+    .run-list { display:flex; flex-direction:column; gap:8px; max-height:65vh; overflow:auto; }
+    .run-row { padding:13px 14px; border-radius:12px; cursor:pointer; background:var(--panel);
+      color:inherit; text-align:left; font:inherit; border:1px solid var(--border); flex:none; }
+    .run-row[aria-pressed=true], .run-row:hover { border-color:var(--accent); background:var(--panel-2); }
+    .run-row-title { display:block; font-size:14px; font-weight:600; overflow-wrap:anywhere; }
+    .run-row-meta, .shot-time, .revision-note, .film-topic, #older-exports {
+      font-size:12px; color:var(--muted); line-height:1.55; display:block; margin-top:4px; }
+    .film-topic, #older-exports { margin:12px 0; }
+    .lib-grid summary { cursor:pointer; }
+    .lib-grid [hidden] { display:none!important; }
+    .lib-grid a { color:var(--accent); text-decoration:none; }
+    #older-exports div { max-height:14vh; overflow-y:auto; }
+    #older-exports a { display:block; padding:6px 0; }
+    #run-detail { min-width:0; overflow-wrap:anywhere; }
+    #run-detail .film-bar h2 { margin:0; font-size:18px; }
+    #run-detail video { display:block; margin-top:14px; }
+    #run-detail .shots-title { margin:22px 0 8px; }
+    .film-bar, .film-tools, .revision-modes { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .film-bar { justify-content:space-between; }
+    .film-tools .badge, .film-tools .btn, .film-tools .video-delete { padding:7px 12px; border-radius:8px; font-size:13px; }
+    .film-tools .btn[aria-expanded=true] { color:var(--accent); border-color:var(--accent); }
+    .shot-card { scroll-margin:68px 0 20px; background:var(--panel-2); border:1px solid var(--border); border-radius:12px;
+      padding:14px 16px; margin-top:10px; font-size:14px; }
+    .shot-card:has(.change-shot[aria-expanded=true]) > .shot-text { display:none; }
+    .shot-text { color:#cbd5e1; line-height:1.6; margin:9px 0 0; }
+    .shot-form { border-top:1px solid var(--border); padding-top:14px; margin-top:12px; }
+    .revision-modes { gap:5px; }
+    .revision-modes button { background:transparent; color:var(--muted); cursor:pointer; padding:7px 10px;
+      font:inherit; font-size:13px; border:1px solid transparent; border-radius:8px; }
+    .revision-modes button[aria-pressed=true] { color:#bcecff; border-color:#286b94; background:#183653; }
+    .shot-form textarea,.shot-form select { display:block; margin-top:6px; background:var(--panel); line-height:1.6; }
+    .shot-form textarea { min-height:72px; }
+    .shot-form select { max-width:310px; }
+    .shot-form .film-bar { margin-top:12px; }
+    .shot-form [role=status] { font-size:13px; color:var(--muted); }
+    @media (max-width: 960px) {
+      .lib-grid { grid-template-columns:minmax(0,1fr); gap:10px; }
+      .lib-grid aside { position:static; }
+      .run-list { flex-direction:row; }
+      .run-row { width:210px; }
+      .run-row-title { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      #run-detail,.shot-card { padding:12px; }
     }
-    .run-row.selected, .run-row:hover { border-color: var(--accent); background: var(--panel-2); }
-    .run-row-title { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
-    .run-row-meta { font-size: 12px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; }
-
-    .shot-card {
-      background: var(--panel-2); border: 1px solid var(--border);
-      border-radius: 12px; padding: 12px 14px; margin-top: 10px;
-    }
-    .shot-edit-bar { display: flex; gap: 8px; margin-top: 10px; }
-    .shot-edit-bar input { flex: 1; }
   .video-delete { background:transparent;color:#ffabab;border:1px solid #994653;border-radius:7px;padding:5px 10px;cursor:pointer; }
     .video-delete:hover { background:#482330; }
     #undo-video { position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#24344c;padding:14px 20px;border-radius:10px;z-index:100; }
@@ -171,6 +199,15 @@
     #portrait-msg {font-size:13px;line-height:1.6;color:#a8eaff;margin:6px 0;overflow-wrap:anywhere}
     #portrait-msg[data-error=true] {color:#fda4af}
     #svg-form [hidden] {display:none!important}
+    #presenter-box[hidden], #presenter-box [hidden] {display:none!important}
+    #presenter-box {margin-top:14px;padding:14px;background:#101929;border:1px solid var(--border);border-radius:12px}
+    #presenter-box .btn {width:100%;margin-top:10px;font-size:13px}
+    #presenter-box label {margin-top:10px}
+    #presenter-box select {margin-top:5px;font-size:13px}
+    #presenter-box small {display:block;line-height:1.55;margin-top:6px;color:var(--muted)}
+    #presenter-box img {width:100%;height:192px;object-fit:contain;background:radial-gradient(ellipse,#445778,#1b2a41);border-radius:10px;margin-top:10px}
+    #presenter-msg {margin-top:8px;color:#99dbff;line-height:1.5;font-size:13px}
+    #presenter-msg[data-error=true] {color:#ff979c}
     #svg-form p,#svg-msg {font-size:12px;line-height:1.6;color:var(--muted);margin:10px 0}
     #svg-thumb {display:block;margin:auto;max-height:95px;max-width:100%}
     #svg-name {overflow-wrap:anywhere}
@@ -206,7 +243,6 @@
       <a class="tab-btn active" data-tab="create" href="/create">新建生成</a>
       <a class="tab-btn" data-tab="library" href="/library">作品库</a>
       <a class="tab-btn" data-tab="rig" href="/rig">自动骨骼</a>
-      <a class="tab-btn" href="/editor">剪辑台</a>
     </nav>
   </header>
 
@@ -242,7 +278,11 @@
     </section>
     <section id="view-library" class="view">
       <div class="lib-grid">
-        <div class="run-list" id="run-list"></div>
+        <aside>
+          <h2 class="library-title">作品库</h2>
+          <div class="run-list" id="run-list"></div>
+          <details id="older-exports" hidden><summary>历史导出</summary><div></div></details>
+        </aside>
         <div class="card" id="run-detail">
           <div style="color:var(--muted)">请从左侧选择一条成片播放或进行单镜精修。</div>
         </div>
@@ -296,8 +336,20 @@
                   <label>剪纸场景<select id="portrait-scene"><option value="plum">红梅花窗</option><option value="jade">翠竹月影</option><option value="night">星夜花灯</option></select></label>
                   <label>人物动作<select id="portrait-motion"><option value="butterfly">追蝶微笑</option><option value="nod">点头致意</option><option value="blink">轻眨浅笑</option></select></label>
                 </div>
-                <small class="specs">12 秒 · 16:9 · 720p · 30 fps · 无声 MP4</small>
-                <small>使用已确认的画稿，无需再次识图。成片会在工作台共享，原图和造型要求不进作品库。</small>
+                <label for="portrait-dialogue">角色台词（选填）</label>
+                <textarea id="portrait-dialogue" maxlength="60" placeholder="留空生成无声动画。试试「看，一只金色的小蝴蝶飞过来了！」"></textarea>
+                <small>开场 2 秒后说话，建议 30 字以内。配音超过画面时长时会提示缩短台词。</small>
+                <div id="portrait-voice" hidden>
+                  <label for="portrait-tts">配音引擎</label>
+                  <select id="portrait-tts">
+                    <option value="edge">Edge-TTS 晓伊 · 在线</option>
+                    <option value="minimax">MiniMax 甜美女声 · 在线</option>
+                  </select>
+                  <div id="portrait-config" class="config-note" role="status" hidden></div>
+                  <small>仅发送台词和语音参数。口型在本机跟随配音，停顿时闭嘴。</small>
+                </div>
+                <small class="specs" id="portrait-specs"></small>
+                <small>沿用已确认的画稿。成片会在工作台共享，原图、造型要求和台词原文不进作品库。</small>
                 <button type="button" class="btn" id="portrait-render">生成剪纸动画 · 加入作品库</button>
               </div>
               <div id="portrait-msg" role="status"></div>
@@ -425,6 +477,7 @@
               <select id="in-image-mode">
                 <option value="original">保留原图 · 本地运镜</option>
                 <option value="auto">自动识别 · 示意图分层 / 步态骨骼</option>
+                <option value="q_presenter">Q 版讲解员 · SVG 口型同步</option>
                 <option value="auto_stride">自动骨骼 · 本地步态绑定</option>
                 <option value="diagram">示意图分层 · 多物体与实验图</option>
                 <option value="illustrate">插画去背 · Seedream</option>
@@ -443,6 +496,38 @@
               <small id="voice-note" aria-live="polite"></small>
             </div>
           </div>
+
+          <section id="presenter-box" hidden>
+            <strong>Q 版讲解员</strong>
+            <small>单人正面照仅在授权绘制时发给 OpenRouter。确认后本机驱动 SVG 五官，背景和图解按主题生成。</small>
+            <div id="presenter-saved" hidden>
+              <label for="presenter-library">本机角色</label>
+              <select id="presenter-library"></select>
+              <div class="row">
+                <button class="btn" type="button" id="presenter-load">预览已存角色</button>
+                <button class="btn" type="button" id="presenter-remove">移除存档</button>
+              </div>
+            </div>
+            <label for="presenter-note">造型要求（选填）</label>
+            <input type="text" id="presenter-note" maxlength="400" placeholder="例如，保留黑长发和西装">
+            <button class="btn" type="button" id="presenter-start">授权绘制 Q 版讲解员</button>
+            <img id="presenter-preview" hidden alt="讲解员造型预览">
+            <div id="presenter-msg" role="status"></div>
+            <button class="btn" type="button" id="presenter-confirm" hidden>确认使用此讲解员</button>
+            <div id="presenter-layout" hidden>
+              <button class="btn" type="button" id="presenter-save">保存造型到此浏览器</button>
+              <small>只保存造型参数，复用时无需上传照片。清除浏览器数据会移除存档。</small>
+              <div class="row">
+                <label>人物位置<select id="presenter-side"><option value="left">左侧</option><option value="right">右侧</option></select></label>
+                <label>宽度占比<select id="presenter-size"><option value="24">24%</option><option value="30" selected>30%</option><option value="36">36%</option></select></label>
+              </div>
+              <label>出镜范围<select id="presenter-appear"><option value="all">全程出镜</option><option value="ends">首尾镜头</option><option value="first">仅首镜</option></select></label>
+              <div class="row">
+                <label class="check-row"><input type="checkbox" id="presenter-sync" checked>口型同步</label>
+                <label class="check-row"><input type="checkbox" id="presenter-expressions" checked>自然表情</label>
+              </div>
+            </div>
+          </section>
 
           <div class="row">
             <div>
@@ -489,6 +574,7 @@
       <button type="button" id="cloud-accept" class="btn" disabled>确认授权并继续</button>
     </footer>
   </dialog>
+  <script src="/library.js"></script>
   <script>
     const svgEl = key => document.getElementById('svg-' + key);
     let selectedSvg = null;
@@ -506,6 +592,22 @@
       names.textContent = missing.join('、');
       box.append(label, '在项目根目录的 .env 中填写 ', names, '，然后重启工作台。没有 .env 时，请将 .env.example 复制为 .env。');
     }
+    async function portraitCall(action,body) {
+      const res=await fetch('/api/paper-portrait/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const data=await res.json();
+      if (!res.ok) throw Error(res.status===429?'工作台繁忙，请稍后重试。':data.error||'请求失败，请重试。');
+      return data;
+    }
+
+    function readCreativeImage(image) {
+      return new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(reader.result);
+        reader.onerror=()=>reject(Error('图片读取失败，请重新选择。'));
+        reader.readAsDataURL(image);
+      });
+    }
+
     showConfig('creative', ['OPENROUTER_API_KEY']);
     const modes = ['normal','svg','creative'];
     function selectMode(mode) {
@@ -555,10 +657,20 @@
         p('title').textContent=draft.confirmed?'已确认人像':'人像预览';
         p('confirm').hidden=!draft.sha || !!draft.confirmed;
         p('film').hidden=!draft.confirmed;
-        for (const id of ['start','confirm','scene','motion','render']) p(id).disabled=!!draft.busy;
+        for (const id of ['start','confirm','scene','motion','dialogue','tts','render']) p(id).disabled=!!draft.busy;
+        syncVoice();
         const step=draft.confirmed?2:(draft.sha?1:0);
         p('box').querySelectorAll('.steps span').forEach((s,i)=>s.setAttribute('aria-current',i===step?'step':'false'));
       }
+      function syncVoice() {
+        const voiced=!!p('dialogue').value.trim();
+        p('voice').hidden=!voiced;
+        showConfig('portrait',voiced && p('tts').value==='minimax'?['MINIMAX_API_KEY']:[]);
+        p('specs').textContent='12 秒 · 16:9 · 720p · 30 fps · '+(voiced?'配音与口型同步':'无声 MP4');
+        p('render').textContent=voiced?'检查并授权配音 · 生成动画':'生成剪纸动画 · 加入作品库';
+      }
+      p('dialogue').oninput=syncVoice;
+      p('tts').onchange=syncVoice;
       function paperTab(on) {
         portraitOn=on;
         const url=new URL(location.href);
@@ -572,12 +684,6 @@
       function portraitMessage(text,error=false) {
         p('msg').textContent=text;
         p('msg').dataset.error=String(error);
-      }
-      async function portraitCall(action,body) {
-        const res=await fetch('/api/paper-portrait/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-        const data=await res.json();
-        if (!res.ok) throw Error(res.status===429?'工作台繁忙，请稍后重试。':data.error||'请求失败，请重试。');
-        return data;
       }
       function forgetPortrait() {
         if (draft.token) portraitCall('discard',{token:draft.token}).catch(()=>{});
@@ -593,14 +699,6 @@
         forgetPortrait();
         portraitMessage('造型要求已更改，请重新生成头像。');
       };
-      function readCreativeImage(image) {
-        return new Promise((resolve,reject)=>{
-          const reader=new FileReader();
-          reader.onload=()=>resolve(reader.result);
-          reader.onerror=()=>reject(Error('图片读取失败，请重新选择。'));
-          reader.readAsDataURL(image);
-        });
-      }
       async function withDraft(task) {
         const d=draft;
         if (d.busy) return;
@@ -669,11 +767,16 @@
         if (draft!==d || sha!==d.sha) return;
         d.confirmed=true;
         syncPortrait();
-        portraitMessage('人像已锁定，选好场景和动作后再生成。');
+        portraitMessage('人像已确认。选好场景和动作，填入台词即可配音。');
         p('render').scrollIntoView({block:'nearest'});
       });
       p('render').onclick=()=>withDraft(async d=>{
-        const {job}=await portraitCall('film',{token:d.token,sha:d.sha,share:true,scene:p('scene').value,motion:p('motion').value});
+        const dialogue=p('dialogue').value.trim();
+        const tts=dialogue?p('tts').value:'none';
+        const consent=dialogue?await confirmServices({tts},'/api/paper-portrait/preflight'):{};
+        if (!consent || d!==draft) return;
+        const {job}=await portraitCall('film',{token:d.token,sha:d.sha,share:true,
+          scene:p('scene').value,motion:p('motion').value,tts,dialogue,...consent});
         if (draft===d) portraitMessage(job.status==='ok'?'该组合已生成，可在作品库查看。':'已加入任务队列 · '+job.id);
         refreshJobs(job.id).then(()=>{
           if (innerWidth<=980 && !el('form').hidden && draft===d) document.getElementById('jobs-list').scrollIntoView({block:'start'});
@@ -692,6 +795,8 @@
       el('reset').onclick=()=>{topic.value=examples[preset];topic.focus()};
       function pick(next) {
         forgetPortrait();
+        p('dialogue').value='';
+        syncVoice();
         if (preview) URL.revokeObjectURL(preview);
         file=preview=null;
         thumb.hidden=el('remove').hidden=true;
@@ -856,7 +961,7 @@
       }
       audio.disabled = alpha;
       svgEl('bg-help').textContent = alpha
-        ? '导出带透明通道的静音 WebM。剪辑台导出 MP4 时合成深色背景。'
+        ? '导出带透明通道的静音 WebM，可在作品库下载。'
         : '可设置 1–15 秒。透明背景导出 WebM，其他背景导出 MP4。';
       audio.querySelector('[value="foley"]').disabled = agent;
       svgEl('prompt').disabled = basic;
@@ -967,8 +1072,6 @@
       } catch (err) { msg.textContent = err.message; }
       finally { svgEl('submit').disabled = false; }
     };
-    let allRuns = [];
-    let selectedRunId = null;
 
     const rigEl = key => document.getElementById('rig-'+key);
     const rigFile = rigEl('input'), rigStart = rigEl('start'), rigVideo = rigEl('video');
@@ -1071,6 +1174,7 @@
         document.getElementById('view-' + tab.dataset.tab).classList.toggle('active', selected);
       }
       if (active.dataset.tab !== 'rig') rigVideo.pause();
+      if (active.dataset.tab !== 'library') document.querySelector('#run-detail video')?.pause();
       refreshActiveView();
     }
 
@@ -1120,6 +1224,7 @@
           svgEl('msg').textContent = '';
           svgSettings();
         } else {
+          if (selectedNormal!==file) resetPresenter();
           selectedNormal = file;
           updateSubmit();
           const preview = document.getElementById('upload-preview');
@@ -1151,6 +1256,7 @@
           return;
         }
         save(f);
+        if (key==='normal' && imageStrategy.value==='q_presenter') drawPresenter();
       };
       clear.onclick = () => save(null);
       draft(key).then(file => {
@@ -1164,12 +1270,154 @@
     const imageStrategy = document.getElementById('in-image-mode');
     const speech = document.getElementById('in-tts');
     const audit = document.getElementById('in-l3');
+    const presenterEl = name => document.getElementById('presenter-'+name);
+    let hostDraft = {};
+    function presenterMessage(text,error=false) {
+      presenterEl('msg').textContent=text;
+      presenterEl('msg').dataset.error=String(error);
+    }
+    const actorKey='studio-presenters-v1';
+    function savedActors() {
+      const entries=JSON.parse(localStorage.getItem(actorKey)||'[]');
+      if (!Array.isArray(entries)) throw Error('无法读取本机角色。');
+      return entries;
+    }
+    function showActors() {
+      const list=presenterEl('library');
+      const entries=savedActors();
+      list.replaceChildren(...entries.map(({name,sha})=>new Option(name,sha)));
+      presenterEl('saved').hidden=!entries.length;
+    }
+    try { showActors(); } catch { presenterMessage('本机角色存储不可用。',true); }
+    presenterEl('save').onclick=async()=>{
+      const d=hostDraft;
+      try {
+        const actor=await portraitCall('save',{token:d.token,sha:d.sha});
+        if (d!==hostDraft) return;
+        const entries=savedActors().filter(x=>x.sha!==actor.sha);
+        entries.unshift({...actor,name:'讲解员 · '+new Date().toLocaleString()});
+        localStorage.setItem(actorKey,JSON.stringify(entries));
+        showActors();
+        presenterMessage('已保存到此浏览器，可从本机角色中复用。');
+      } catch(err) { presenterMessage(err.message,true); }
+    };
+    presenterEl('remove').onclick=()=>{
+      try {
+        const sha=presenterEl('library').value;
+        localStorage.setItem(actorKey,JSON.stringify(savedActors().filter(x=>x.sha!==sha)));
+        showActors();
+        presenterMessage('已移除本机存档，已有作品不受影响。');
+      } catch(err) { presenterMessage(err.message,true); }
+    };
+    presenterEl('load').onclick=async()=>{
+      resetPresenter();
+      const d=hostDraft;
+      d.busy=true;
+      syncPresenter();
+      try {
+        const {sha,profile}=savedActors().find(x=>x.sha===presenterEl('library').value);
+        const {token}=await portraitCall('restore',{sha,profile});
+        if(d!==hostDraft) return portraitCall('discard',{token});
+        d.token=token;
+        const data=await portraitCall('preview',{token});
+        if (d===hostDraft) await showPresenter(d,data);
+      } catch(err) { if(d===hostDraft) presenterMessage(err.message,true); }
+      finally { d.busy=false; syncPresenter(); }
+    };
+    async function showPresenter(d,data) {
+      d.url=URL.createObjectURL(new Blob([data.svg],{type:'image/svg+xml'}));
+      const img=presenterEl('preview');
+      img.src=d.url;
+      await img.decode();
+      if (d!==hostDraft) return;
+      d.sha=data.sha;
+      presenterMessage('请核对发型、服装和五官。预览有效期 1 小时。');
+      syncPresenter();
+      presenterEl('confirm').scrollIntoView({block:'nearest'});
+    }
+    function syncPresenter() {
+      const d=hostDraft;
+      presenterEl('preview').hidden=!d.sha;
+      presenterEl('confirm').hidden=!d.sha||d.confirmed===true;
+      presenterEl('confirm').disabled=!!d.busy;
+      presenterEl('load').disabled=!!d.busy;
+      presenterEl('layout').hidden=!d.confirmed;
+      presenterEl('start').disabled=!!d.busy||!selectedNormal;
+      presenterEl('start').textContent=d.sha?'重新生成讲解员':'授权绘制 Q 版讲解员';
+    }
+    function resetPresenter() {
+      if (hostDraft.token) portraitCall('discard',{token:hostDraft.token}).catch(()=>{});
+      if (hostDraft.url) URL.revokeObjectURL(hostDraft.url);
+      hostDraft={};
+      presenterEl('preview').removeAttribute('src');
+      presenterMessage('');
+      syncPresenter();
+    }
+    async function drawPresenter() {
+      const file=selectedNormal, previous=hostDraft;
+      if (!file || previous.busy) return;
+      let d=previous;
+      try {
+        const consent=await confirmServices({provider:'OpenRouter',portrait:true},'/api/creative/preflight');
+        if (!consent || previous!==hostDraft || imageStrategy.value!=='q_presenter') return;
+        resetPresenter();
+        d=hostDraft;
+        d.busy=true;
+        syncPresenter();
+        presenterMessage('正在绘制讲解员，请保留本页。');
+        const image_b64=await readCreativeImage(file);
+        if (d!==hostDraft) return;
+        const {token}=await portraitCall('start',{provider:'OpenRouter',...consent,image_b64,
+          note:presenterEl('note').value.trim(),presenter:true});
+        if (d!==hostDraft) return portraitCall('discard',{token});
+        d.token=token;
+        for(let i=0;i<240 && d===hostDraft;i++) {
+          const data=await portraitCall('preview',{token});
+          if(d!==hostDraft) return;
+          if(data.status==='failed') throw Error(data.error);
+          if(data.svg) {
+            await showPresenter(d,data);
+            return;
+          }
+          await new Promise(resolve=>setTimeout(resolve,1500));
+        }
+        if(d===hostDraft) throw Error('等待头像超时，请重新生成。');
+      } catch(err) {
+        if (d===hostDraft) presenterMessage(err.message,true);
+      } finally {
+        d.busy=false;
+        if (d===hostDraft) syncPresenter();
+      }
+    }
+    presenterEl('note').oninput=resetPresenter;
+    presenterEl('start').onclick=drawPresenter;
+    presenterEl('confirm').onclick=async()=>{
+      const d=hostDraft;
+      d.busy=true;
+      syncPresenter();
+      try {
+        const res=await portraitCall('confirm',{token:d.token,sha:d.sha,confirmed:true});
+        if (hostDraft!==d || res.sha!==d.sha) return;
+        d.confirmed=true;
+        presenterMessage('已确认。生成视频时无需再发送照片。');
+        updateSubmit();
+      } catch(err) { if(d===hostDraft) presenterMessage(err.message,true); }
+      finally { d.busy=false; syncPresenter(); }
+    };
+    function presenterRequest() {
+      return {token:hostDraft.token,sha:hostDraft.sha,side:presenterEl('side').value,
+        size:Number(presenterEl('size').value),appear:presenterEl('appear').value,
+        sync:presenterEl('sync').checked,expressions:presenterEl('expressions').checked};
+    }
     function updateSubmit() {
       const mode = imageStrategy.value;
+      presenterEl('box').hidden=mode!=='q_presenter';
+      syncPresenter();
       const direct = director.value === 'deepseek';
       const service = direct ? 'DeepSeek 官方' : 'OpenRouter';
       const model = direct ? 'DeepSeek Flash' : 'OpenRouter · GPT-6.3 Astra';
       const fields = [direct ? 'DEEPSEEK_API_KEY' : 'OPENROUTER_API_KEY'];
+      if (mode==='q_presenter' && !hostDraft.confirmed) fields.push('OPENROUTER_API_KEY');
       if (['illustrate','illustrate_svg'].includes(mode)) fields.push('OPENROUTER_API_KEY');
       if (mode === 'illustrate_svg') fields.push('QIANFAN_API_KEY');
       if (speech.value === 'minimax') fields.push('MINIMAX_API_KEY');
@@ -1183,6 +1431,7 @@
         ? ' 看缩略图并编排分镜，本机合成。'
         : ' 生成分镜和动画代码，本机渲染。');
       document.getElementById('normal-image-label').textContent =
+        mode==='q_presenter' ? '单人正面照（复用本机角色可跳过）' :
         (mode==='original'||mode==='auto') ? '可选参考图片' : '参考图片（此策略需要图片）';
       document.getElementById('strategy-note').textContent = ({
         original: '发送缩略图供编导识图，原图在本机合成。',
@@ -1190,6 +1439,7 @@
         auto_stride: '本机绑定站姿角色并驱动步态。需已安装姿态权重。',
         diagram: '本机提取色块。云端编导仅接收布局摘要。',
         cutout: '本机去背，保留透明主体。',
+        q_presenter: '先确认讲解员，再生成带旁白的分镜。',
         stylized_rig: '根据主体彩色特征生成矢量角色和动作。',
         illustrate: '发送参考图和主题至 OpenRouter，生成插画后本地去背。',
         illustrate_svg: 'OpenRouter 生成插画，千帆将去背结果转为 SVG。'
@@ -1256,25 +1506,30 @@
     document.getElementById('btn-submit').addEventListener('click', async () => {
       const topic = document.getElementById('in-topic').value.trim();
       if (!topic) { alert('请输入主题或 Query'); return; }
-      const file = selectedNormal;
+      const withHost=imageStrategy.value==='q_presenter';
+      if (withHost && !hostDraft.confirmed) {
+        presenterMessage('请先生成并确认讲解员。',true);
+        presenterEl('box').scrollIntoView({block:'nearest'});
+        return;
+      }
+      const file = withHost ? null : selectedNormal;
       const btn = document.getElementById('btn-submit');
       const request = {
         topic, provider: director.value, image_mode: imageStrategy.value, tts: speech.value,
         shots: document.getElementById('in-shots').value || null,
         fps: Number(document.getElementById('in-fps').value || 24),
         l3_audit: audit.checked && !audit.disabled,
+        ...(withHost ? {presenter:presenterRequest()} : {}),
         has_image: Boolean(file), image_name: file?.name || null
       };
       btn.disabled = true;
       try {
         const consent=await confirmServices(request);
         if (!consent) return;
-        const image_b64 = file ? await new Promise((resolve,reject)=>{
-          const reader=new FileReader();
-          reader.onload=()=>resolve(reader.result);
-          reader.onerror=()=>reject(reader.error);
-          reader.readAsDataURL(file);
-        }) : null;
+        if (withHost && (request.presenter.token!==hostDraft.token || !hostDraft.confirmed)) {
+          throw Error('讲解员已更换，请重新确认。');
+        }
+        const image_b64 = file ? await readCreativeImage(file) : null;
         const res = await fetch('/api/generate', {
           method:'POST', headers:{'Content-Type':'application/json'},
           body:JSON.stringify({...request,...consent,image_b64})
@@ -1329,98 +1584,6 @@
       const btn = e.target.closest('button[data-video]');
       if (btn) moveVideo(btn.dataset.video, false, btn.parentElement.querySelector('.job-topic')?.textContent);
     });
-
-    async function refreshRuns() {
-      const res = await fetch('/api/runs');
-      const data = await res.json();
-      allRuns = data.runs || [];
-      if (!allRuns.some(r => r.id === selectedRunId)) {
-        selectedRunId = allRuns[0]?.id || null;
-        renderRunDetail();
-      }
-      const list = document.getElementById('run-list');
-      list.innerHTML = allRuns.map(r => `
-        <div class="run-row ${r.id === selectedRunId ? 'selected' : ''}" data-id="${esc(r.id)}">
-          <div class="run-row-title">${esc(r.title)}</div>
-          <div class="run-row-meta">
-            <span>${esc(r.id)}</span>
-            <span>${r.duration}s · ${r.fps}fps</span>
-            <span>${r.driver ? driverLabel(r.driver, r.planner, r.skill_provider) : esc(r.image_mode)}</span>
-          </div>
-        </div>
-      `).join('');
-      list.querySelectorAll('.run-row').forEach(el => {
-        el.addEventListener('click', () => {
-          selectedRunId = el.dataset.id;
-          renderRunDetail();
-          refreshRuns();
-        });
-      });
-      if (!selectedRunId && allRuns.length > 0) {
-        selectedRunId = allRuns[0].id;
-        renderRunDetail();
-      }
-    }
-
-    function renderRunDetail() {
-      const run = allRuns.find(r => r.id === selectedRunId);
-      const box = document.getElementById('run-detail');
-      if (!run) { box.textContent = "暂无成片"; return; }
-      box.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px;flex-wrap:wrap;">
-          <div>
-            <h2 style="margin:0;">${esc(run.title)}</h2>
-            <div style="font-size:13px;color:var(--muted);margin-top:4px;">${esc(run.topic)}</div>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            ${run.driver ? `<span class="badge">${driverLabel(run.driver, run.planner, run.skill_provider)}</span>` : ''}
-            <span class="badge accent">${esc(run.image_mode)}</span>
-            <span class="badge">${run.duration}s · ${run.fps}fps</span>
-            <span class="badge">${run.mp4_size_mb} MB</span>
-            ${['creative','local','photo','svg-motion'].includes(run.mode) ? downloadMovie(run.mp4_url,run.id) : ''}
-            <a class="badge accent" href="/editor?clip=${encodeURIComponent(run.id)}">＋ 添加到剪辑台</a>
-            ${deleteButton(run.mp4_url)}
-          </div>
-        </div>
-        <video controls preload="metadata" src="${esc(run.mp4_url)}"></video>
-        ${['local','photo'].includes(run.mode) ? '<h2 style="margin-top:18px;">分镜列表</h2>' : run.shots.length ? '<h2 style="margin-top:18px;">分镜列表 &amp; 单镜局部精修（--edit）</h2>' : ''}
-        ${(run.shots || []).map(s => `
-          <div class="shot-card">
-            <div style="display:flex;justify-content:space-between;font-size:13px;">
-              <strong>${esc(s.id)} · ${esc(s.title)}</strong>
-              <span style="color:var(--muted)">${s.start_s}s – ${(s.start_s + s.duration).toFixed(2)}s</span>
-            </div>
-            <div style="font-size:13px;color:#cbd5e1;margin-top:6px;">${esc(s.narration)}</div>
-            ${['local','photo'].includes(run.mode) ? '' : `<div class="shot-edit-bar">
-              <input type="text" id="note-${esc(s.id)}" placeholder="输入自然语言精修意见（例如：让主角再向右走两步）" />
-              <button class="btn btn-ghost" onclick="submitShotEdit('${esc(run.run_dir)}','${esc(s.id)}')">精修此镜</button>
-            </div>`}
-          </div>
-        `).join('')}
-      `;
-    }
-
-    async function submitShotEdit(runDir, shotId) {
-      const input = document.getElementById('note-' + shotId);
-      const note = (input?.value || '').trim();
-      if (!note) { alert('请先输入精修意见'); return; }
-      let consent;
-      try { consent = await confirmServices({edit:true}); }
-      catch (error) { alert(error.message); return; }
-      if (!consent) return;
-      const res = await fetch('/api/edit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ run_dir: runDir, shot_id: shotId, note, ...consent }),
-      });
-      const data = await res.json();
-      if (!res.ok) alert(data.error || '提交失败');
-      else {
-        input.value = '';
-        alert('已提交单镜精修任务 ' + data.job.id + '，可在「新建生成 → 任务队列」查看进度！');
-        refreshJobs(data.job.id);
-      }
-    }
 
     function jobError(job) {
       if (!job.error) return '';
@@ -1719,13 +1882,13 @@
           ${j.kind === 'generate' ? `<small>${model} · ${esc(Array.from(imageStrategy.options).find(o=>o.value===(j.image_mode||'auto'))?.textContent)} · ${esc(({system:'历史配音',edge:'Edge-TTS',minimax:'MiniMax'})[j.tts])} ${esc(j.voice)}</small>` : ''}
           ${j.kind === 'svg-motion' ? `<small>SVG 动效 · ${['basic','agent'].includes(j.settings.planner) ? driverLabel(j.settings.driver, j.settings.planner, j.settings.provider) : (j.settings.planner === 'local' ? '本地 Qwen3-VL' : 'GPT-6.3') + ' 编排 · ' + driverLabel(j.settings.driver)} · ${esc(j.settings.aspect)} · ${j.settings.duration}s · ${j.settings.stylize && j.status !== 'running' ? (j.settings.illustration_model === 'seedream-4.5' ? 'Seedream 4.5 · ' : '插画预处理 · ') : ''}${esc(j.image_mode)}</small>` : ''}
           ${j.kind === 'creative' ? `<small>${esc(j.image_mode)} · ${esc(j.settings.provider)} / ${esc(j.actual_model || j.settings.model)} · 12 秒</small>` : ''}
-          ${['creative','svg-motion'].includes(j.kind) && j.mp4_url ? downloadMovie(j.mp4_url,j.id) : ''}
+          ${j.mp4_url ? downloadMovie(j.mp4_url,j.id) : ''}
           ${j.stride_status ? `<small>${esc(j.stride_status)}</small>` : ""}
           ${j.effective_image_mode === 'diagram' ? '<small>示意图分层 · 已按原图布局重绘 SVG</small>' : ''}
           ${vectorProof(j)}
           ${agentReview(j)}
           ${j.mp4_url ? `<video controls preload="metadata" src="${esc(j.mp4_url)}" style="margin-top:10px;"></video>` : ''}
-          ${j.status === "ok" && j.mp4_url ? `<a class="badge accent" href="/editor?clip=${encodeURIComponent(j.mp4_url.slice('/generated/'.length, j.mp4_url.lastIndexOf('/')))}">＋ 添加到剪辑台</a>` : ""}
+          ${j.status === "ok" && j.mp4_url ? `<a class="badge accent" href="/library?run=${encodeURIComponent(j.mp4_url.slice('/generated/'.length, j.mp4_url.lastIndexOf('/')))}">在作品库查看</a>` : ""}
           ${j.status === "ok" ? deleteButton(j.mp4_url) : ""}
           ${jobError(j)}
       `;

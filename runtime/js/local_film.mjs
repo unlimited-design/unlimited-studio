@@ -93,6 +93,7 @@ async function install({asset, timeline}) {
     }
   }
   function caption(s,t) {
+    if (!s.cues.length) return;
     let line = s.cues[0];
     for(const c of s.cues) if (t >= c.start-.1) line = c;
     const value = line.text.replace(/[，。；]$/,'');

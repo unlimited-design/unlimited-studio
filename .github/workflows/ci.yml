@@ -14,7 +14,7 @@ jobs:
   studio:
     runs-on: ubuntu-latest
     env:
-      MOTION_REF: ${{ inputs.motion_ref || vars.MOTION_REF || '1780bc68d1751f59efc5d1d8b21ba94c50879f04' }}
+      MOTION_REF: ${{ inputs.motion_ref || vars.MOTION_REF || '1c836ef54959a989c9a089273dbd77154c5ccb5b' }}
       UNLIMITED_MOTION_ROOT: ${{ github.workspace }}/unlimited-motion-core
       UNLIMITED_STUDIO_HOME: ${{ github.workspace }}/test-home
     defaults:
@@ -67,7 +67,7 @@ jobs:
           export PATH="$app/.venv/bin:$PATH"
           python -m pip install -r "$app/requirements.txt"
           python -m pip check
-          node scripts/check_project.mjs "$RUNNER_TEMP/package"
+          node scripts/check_package.mjs "$RUNNER_TEMP/package"
           "$app/scripts/studio" &
           server=$!
           trap 'kill "$server"' EXIT

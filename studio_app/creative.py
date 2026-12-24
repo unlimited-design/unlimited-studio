@@ -140,12 +140,18 @@ def generate(png, preset, topic):
     return source, receipt
 
 
-def verify_film(film):
+def verify_film(film, *, voiced=False):
     """Check the rendered film against the required video format."""
     if shutil.which('ffprobe'):
-        streams=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',film],timeout=30))['streams']
-        if len(streams)!=1 or tuple(streams[0].get(k) for k in ('width','height','codec_name','avg_frame_rate','nb_frames'))!=(1280,720,'h264','30/1','360'):
+        streams = json.loads(subprocess.check_output(
+            ['ffprobe', '-v', 'error', '-show_streams', '-of', 'json', film], timeout=30))['streams']
+        fields = ('width', 'height', 'codec_name', 'avg_frame_rate', 'nb_frames')
+        if (len(streams) != 1 + int(voiced)
+                or tuple(streams[0].get(k) for k in fields) != (1280, 720, 'h264', '30/1', '360')):
             raise RuntimeError('成片规格不符')
+        if voiced and (streams[1].get('codec_name') != 'aac'
+                       or abs(float(streams[1].get('duration', 0)) - 12) > .05):
+            raise RuntimeError('配音规格或时长不符')
         return 'ffprobe'
     # Some Studio Linux hosts have only the standalone FFmpeg binary.
     decoded = subprocess.run(
@@ -155,10 +161,19 @@ def verify_film(film):
     )
     header = decoded.stderr.partition('Stream mapping:')[0]
     streams = [line for line in header.splitlines() if 'Stream #0:' in line]
-    if (len(streams) != 1 or not re.search(r'Video: h264\b.*\b1280x720\b.*\b30 fps\b', streams[0])
+    if (len(streams) != 1 + int(voiced) or not re.search(r'Video: h264\b.*\b1280x720\b.*\b30 fps\b', streams[0])
+            or (voiced and 'Audio: aac' not in streams[1])
             or re.findall(r'^frame=(\d+)$', decoded.stdout, re.M)[-1:] != ['360']
             or 'progress=end' not in decoded.stdout):
         raise RuntimeError('成片规格不符')
+    if voiced:
+        # Video progress reaches 12 s even if audio ended early. Count decoded
+        # mono samples separately, allowing for one padded AAC frame at 24 kHz.
+        pcm = subprocess.check_output(
+            ['ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-i', film, '-map', '0:a:0',
+             '-t', '13', '-ac', '1', '-ar', '24000', '-f', 's16le', 'pipe:1'], timeout=30)
+        if abs(len(pcm) / (2 * 24000) - 12) > .05:
+            raise RuntimeError('配音时长不符')
     return 'ffmpeg-decode'
 
 

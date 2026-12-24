@@ -20,6 +20,7 @@ from studio_app.settings import load_env
 from studio_app.astra_route import PROVIDER
 from .pipeline import edit_existing_run, run_pipeline
 from .generation_options import Choices
+from . import presenter, shot_revision
 from .cloud_config import CLOUD_FIELDS, configured
 
 PKG_DIR = Path(__file__).resolve().parent
@@ -169,6 +170,25 @@ def _vector_preview(job, local):
     return None
 
 
+def _historical_exports():
+    """List only finished legacy films. No database access or project mutation."""
+    base = RUNS_ROOT.parent / "exports"
+    records = []
+    for path in base.glob("*/film.mp4"):
+        key = path.parent.name
+        manifest = path.with_name("project.json")
+        if (not re.fullmatch(r"[0-9a-f]{32}", key) or path.resolve() != path
+                or manifest.resolve() != manifest):
+            continue
+        try:
+            project = json.loads(manifest.read_text(encoding="utf-8"))["project"]
+            records.append(dict(name=project["name"], revision=project["revision"],
+                                url=f"/media/{key}/film.mp4", mtime=path.stat().st_mtime))
+        except (KeyError, TypeError, OSError, ValueError):
+            continue
+    return sorted(records, key=lambda record: record["mtime"], reverse=True)
+
+
 def _scan_runs() -> list[dict[str, Any]]:
     if not RUNS_ROOT.exists():
         return []
@@ -188,12 +208,19 @@ def _scan_runs() -> list[dict[str, Any]]:
         tl = json.loads(tl_path.read_text(encoding="utf-8")) if tl_path.is_file() else {}
 
         shots = []
+        structured = (run_dir / "local-plan.json").is_file()
+        editable = bool(tl.get("shots")) and (run_dir / "audio/master.wav").is_file() and (
+            structured or (run_dir / "storyboard.json").is_file())
         for s in tl.get("shots") or []:
             shots.append(
                 {
                     "id": s.get("id"),
                     "title": s.get("title", ""),
                     "narration": s.get("narration", ""),
+                    "caption": s.get("caption", "".join(c.get("text", "") for c in s.get("cues", []))
+                                     or s.get("narration", "")),
+                    "tts": s.get("tts") or ev.get("tts_engine"),
+                    "voice": s.get("voice") or ev.get("voice"),
                     "start_s": s.get("start_s", 0),
                     "duration": s.get("duration", 0),
                 }
@@ -203,6 +230,9 @@ def _scan_runs() -> list[dict[str, Any]]:
             {
                 "id": rel_dir,
                 "run_dir": rel_dir,
+                "revision": bool(ev.get("edited_shots")),
+                "edit_modes": ((["speech", "caption"] if editable else []) +
+                               (["visual"] if not structured and (run_dir / "storyboard.json").is_file() else [])),
                 "title": tl.get("title") or (ev.get("topic") if ev.get("mode") in ("svg-motion", "creative") else None) or rel_dir,
                 "topic": ev.get("topic") or tl.get("topic") or "",
                 "genre": tl.get("genre") or "science",
@@ -490,11 +520,15 @@ def _preflight(body):
             if not job or job["kind"] != "generate":
                 raise ValueError("未找到可续跑的常规任务")
             options = Choices.for_resume(job, _job_image(job) is not None)
+            if options.image_mode == "q_presenter":
+                presenter.load(RUNS_ROOT / "studio_jobs" / job["id"])
     elif body.get("edit"):
         options = Choices.for_edit(body)
         return options.preflight()
     else:
         options = Choices.parse(body, body.get("has_image") is True)
+        if options.image_mode == "q_presenter":
+            presenter.freeze(body.get("presenter"))
     return options.preflight()
 
 
@@ -508,12 +542,15 @@ def _start_generate_job(body: dict[str, Any]) -> dict[str, Any]:
     if options.has_image and not str(body.get("image_name") or "upload.png").lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
         raise ValueError("常规生成只接受 JPG、PNG 或 WebP")
     scopes, image_consent = options.authorize(body)
+    character = presenter.freeze(body.get("presenter")) if image_mode == "q_presenter" else None
     job_id = f"job-{time.strftime('%H%M%S')}-{uuid.uuid4().hex[:6]}"
     job_dir = RUNS_ROOT / "studio_jobs" / job_id
     job_dir.mkdir(parents=True, exist_ok=True)
     out_mp4 = job_dir / "film.mp4"
 
     image_path: Path | None = None
+    if character:
+        (job_dir / "presenter.json").write_text(json.dumps(character), encoding="utf-8")
     if body.get("image_b64"):
         raw_b64 = str(body["image_b64"])
         if "," in raw_b64:
@@ -634,6 +671,8 @@ def _resume_generate_job(body: dict[str, Any]) -> dict[str, Any]:
         topic = str(job.get("topic") or "").strip()
         image_path = _job_image(job)
         options = Choices.for_resume(job, image_path is not None)
+        if options.image_mode == "q_presenter":
+            presenter.load(RUNS_ROOT / "studio_jobs" / job_id)
         provider, image_mode, tts_engine = options.provider, options.image_mode, options.tts
     scopes, image_consent = options.authorize(body)
     with _JOBS_LOCK:
@@ -722,17 +761,27 @@ def _start_edit_job(body: dict[str, Any]) -> dict[str, Any]:
     run_dir_str = str(body.get("run_dir") or "").strip()
     shot_id = str(body.get("shot_id") or "").strip()
     note = str(body.get("note") or "").strip()
-    if not run_dir_str or not shot_id or not note:
+    kind = shot_revision.validate(body)
+    if not run_dir_str or not shot_id or (kind == "visual" and not note):
         raise ValueError("run_dir, shot_id, and note are required")
 
     src_dir = (RUNS_ROOT / run_dir_str).resolve()
     if _safe_rel_path(src_dir) != run_dir_str or src_dir == RUNS_ROOT.resolve():
         raise ValueError("Invalid run_dir outside generation directory")
 
-    if (src_dir / "local-plan.json").is_file():
-        raise ValueError("此类结构化成片不支持单镜精修，请调整主题后新建任务")
-
+    structured = (src_dir / "local-plan.json").is_file()
+    if structured and kind == "visual":
+        raise ValueError("此类结构化成片仅支持修改台词、配音和字幕")
+    required = ["film.mp4", "evidence.json", "timeline.json",
+                "local-plan.json" if structured else "storyboard.json"]
+    if any(not (src_dir / f).is_file() or (src_dir / f).is_symlink() for f in required):
+        raise ValueError("原片或分镜文件缺失，无法修改")
+    timeline = json.loads((src_dir / "timeline.json").read_text(encoding="utf-8"))
+    shot_revision.check_shots(timeline, [shot_id])
     Choices.for_edit(body).authorize(body)
+    change = None if kind == "visual" else dict(edit_kind=kind, shot_id=shot_id, text=body["text"],
+                                                  tts=body.get("tts"), voice=body.get("voice"))
+    label = {"visual": "精修画面", "caption": "修改字幕", "speech": "修改台词配音"}[kind]
     job_id = f"edit-{time.strftime('%H%M%S')}-{uuid.uuid4().hex[:6]}"
     dst_dir = RUNS_ROOT / "studio_jobs" / job_id
     dst_dir.mkdir(parents=True, exist_ok=True)
@@ -743,7 +792,8 @@ def _start_edit_job(body: dict[str, Any]) -> dict[str, Any]:
     job = {
         "id": job_id,
         "kind": "edit",
-        "topic": f"精修 {src_dir.name} / {shot_id}: {note[:40]}",
+        "topic": f"{label} · {timeline.get('title') or src_dir.name} / {shot_id}",
+        "tts": change["tts"] if kind == "speech" else None,
         "status": "running",
         "stage": "阶段 1/3 · 读取原工程与时间轴",
         "progress_pct": 5,
@@ -772,14 +822,14 @@ def _start_edit_job(body: dict[str, Any]) -> dict[str, Any]:
 
     def _worker() -> None:
         try:
-            ev = edit_existing_run(
-                src_dir,
-                {shot_id: note},
-                out_mp4,
-                run_l2=True,
-                run_l3=run_l3,
-                progress_cb=_on_edit_progress,
-            )
+            if structured:
+                from . import local_film
+                ev = local_film.revise(src_dir, change, out_mp4, _on_edit_progress)
+            else:
+                ev = edit_existing_run(
+                    src_dir, {shot_id: note} if kind == "visual" else {}, out_mp4, change=change,
+                    run_l2=True, run_l3=run_l3, progress_cb=_on_edit_progress,
+                )
             rel = _safe_rel_path(out_mp4)
             done_ts = time.time()
             with _JOBS_LOCK:
@@ -860,47 +910,44 @@ class StudioHandler(BaseHTTPRequestHandler):
         ctype, _ = mimetypes.guess_type(str(file_path))
         ctype = ctype or "application/octet-stream"
 
-        range_hdr = self.headers.get("Range")
-        if range_hdr and range_hdr.startswith("bytes="):
-            m = re.match(r"bytes=(\d*)-(\d*)", range_hdr)
-            if m:
-                start = int(m.group(1)) if m.group(1) else 0
-                end = int(m.group(2)) if m.group(2) else size - 1
-                end = min(end, size - 1)
-                if start <= end < size:
-                    length = end - start + 1
-                    self.send_response(206)
-                    self.send_header("Content-Type", ctype)
-                    self.send_header("Accept-Ranges", "bytes")
-                    self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-                    self.send_header("Content-Length", str(length))
-                    self.end_headers()
-                    try:
-                        with file_path.open("rb") as fh:
-                            fh.seek(start)
-                            remaining = length
-                            while remaining > 0:
-                                chunk = fh.read(min(65536, remaining))
-                                if not chunk:
-                                    break
-                                self.wfile.write(chunk)
-                                remaining -= len(chunk)
-                    except (BrokenPipeError, ConnectionResetError):
-                        pass
-                    return
-
-        self.send_response(200)
-        self.send_header("Content-Type", ctype)
+        start, end = 0, size - 1
+        requested = self.headers.get("Range")
+        if requested:
+            match = re.fullmatch(r"bytes=(\d{0,18})-(\d{0,18})", requested)
+            if match and any(match.groups()):
+                first, last = match.groups()
+                if first:
+                    start = int(first)
+                    end = min(int(last), end) if last else end
+                else:
+                    start = max(0, size - int(last))
+            else:
+                start = size
+            if start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.end_headers()
+                return
+        self.send_response(206 if requested else 200)
+        if requested:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        if file_path.parent == STATIC_DIR:
+            self.send_header("Cache-Control", "no-cache")
         self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Content-Length", str(size))
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         try:
-            with file_path.open("rb") as fh:
-                while True:
-                    chunk = fh.read(65536)
+            with file_path.open("rb") as stream:
+                stream.seek(start)
+                remaining = end - start + 1
+                while remaining:
+                    chunk = stream.read(min(remaining, 256 * 1024))
                     if not chunk:
                         break
                     self.wfile.write(chunk)
+                    remaining -= len(chunk)
         except (BrokenPipeError, ConnectionResetError):
             pass
 
@@ -944,8 +991,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                              "credentials_configured": ready, "vision_configured": ready,
                              "deepseek_configured": configured("DEEPSEEK_API_KEY")})
             return
-        if path == "/theme.css":
-            self._serve_file_with_range(STATIC_DIR / "theme.css")
+        if path in ("/theme.css", "/library.js"):
+            self._serve_file_with_range(STATIC_DIR / path[1:])
             return
         if path in ("/", "/index.html", "/create", "/library", "/rig"):
             index_file = STATIC_DIR / "index.html"
@@ -967,7 +1014,7 @@ class StudioHandler(BaseHTTPRequestHandler):
         if path == "/api/runs":
             with _MEDIA_LOCK:
                 runs = _scan_runs()
-            self._send_json({"runs": runs})
+            self._send_json({"runs": runs, "voices": shot_revision.VOICES, "exports": _historical_exports()})
             return
 
         if path == "/api/jobs":

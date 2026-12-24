@@ -1,10 +1,8 @@
-![Unlimited Studio · 从第一张分镜到最后一次剪辑。](docs/brand/cover.png)
+![Unlimited Studio · 生成动画与修改分镜。](docs/brand/cover.png)
 
-**Unlimited Studio** 是一款运行在本机的动画工作台。你可以从一句话、一张图片或一份 SVG 开始，生成镜头、调整表演，再把镜头剪成带字幕和配音的短片。角色、表演和工程可以分别保存。
+**Unlimited Studio** 是一款运行在本机的动画工作台。你可以从一句话、一张图片或一份 SVG 开始，生成带配音和字幕的短片，在作品库里回看和修改分镜。
 
 [**安装启动 →**](#打开工作台) · [本地示例](#先试一段本地动画) · [模型配置](#配置模型) · [手册](STUDIO.md)
-
-[![剪辑台实景。左侧预览提灯信使越过山口，右侧调整镜头，下方是《山口来信》的两个镜头。](docs/brand/editor.png)](examples/last-light.mp4)
 
 **山口来信** · [观看两镜成片](examples/last-light.mp4) / 信使穿过山口，旅人停步问好。
 
@@ -19,7 +17,7 @@
 ```sh
 (
   set -e
-  MOTION_REF="${MOTION_REF:-1780bc68d1751f59efc5d1d8b21ba94c50879f04}"
+  MOTION_REF="${MOTION_REF:-1c836ef54959a989c9a089273dbd77154c5ccb5b}"
   git clone https://github.com/unlimited-design/unlimited-motion.git unlimited-motion-core
   git -C unlimited-motion-core checkout --detach "$MOTION_REF"
   test "$(git -C unlimited-motion-core rev-parse HEAD)" = "$MOTION_REF"
@@ -39,15 +37,13 @@ python -m pip check
 ./scripts/studio --open
 ```
 
-启动后打开 [新建生成](http://127.0.0.1:7816/create)。工作台优先查找同级的 `unlimited-motion-core`，其次查找 `unlimited-motion`。设置 `UNLIMITED_MOTION_ROOT` 时仅使用该目录。工程和导出记录默认保存在 `~/.unlimited-studio/`，可用 `UNLIMITED_STUDIO_HOME` 更改。
+启动后打开 [新建生成](http://127.0.0.1:7816/create)。工作台优先查找同级的 `unlimited-motion-core`，其次查找 `unlimited-motion`。设置 `UNLIMITED_MOTION_ROOT` 时仅使用该目录。生成记录和成片默认保存在 `~/.unlimited-studio/`，可用 `UNLIMITED_STUDIO_HOME` 更改。
 
 ## 先试一段本地动画
 
 1. **生成。** 打开 [SVG 动效](http://127.0.0.1:7816/create?mode=svg)，选取 Motion 仓库中的 [compass.svg](https://github.com/unlimited-design/unlimited-motion/blob/main/assets/cast/compass.svg)。主体选「物品」，用基础模式的「小跳后落地」预设。导入现成 SVG 无需模型密钥。
-2. **剪辑。** 在任务卡或[作品库](http://127.0.0.1:7816/library)中选「＋ 添加到剪辑台」，选择工程，再点片名。也可以从[剪辑台](http://127.0.0.1:7816/editor)点「＋ 添加成片」。
-3. **导出。** 调整速度、字幕和镜头顺序，选择画幅，点「导出影片」。用「仅字幕」即可全程在本地完成。
-
-还可以打开自带的《山口来信》，把第一镜的速度改为 **1.5 倍**，生成预览后收藏为「赶路」。在新工程里找到信使的角色卡，就能复用这段表演。
+2. **回看。** 任务完成后点「在作品库查看」，或打开[作品库](http://127.0.0.1:7816/library)选择作品。
+3. **下载。** MP4 和透明 WebM 均可直接下载。基础模式使用已有 SVG 时，全程无需云端服务。
 
 ## 配置模型
 
@@ -64,49 +60,28 @@ test -f .env || cp .env.example .env
 | SVG 动效 | 基础模式使用预设。原版 Agent Skill 可选本地 Qwen3-VL、云端 GPT 或 DeepSeek。图层识别和编排可以分别选择 |
 | 图片转 SVG | 本地 MLX Q8 用 `UNLIMITED_SVG_Q8_DIR` 指定已有模型目录。千帆服务用 `QIANFAN_API_KEY` |
 | 自动骨骼 | 支持本地绑定。API 模式按所选服务配置 `OPENAI_API_KEY` 或 `OPENROUTER_API_KEY` |
-| 配音 | 常规生成默认 Edge-TTS，无需密钥，需联网。MiniMax 用 `MINIMAX_API_KEY` 和 `MINIMAX_REGION` |
+| 配音 | 常规生成和填写台词的 Q 版人像默认用在线 Edge-TTS，无需密钥。MiniMax 用 `MINIMAX_API_KEY` 和 `MINIMAX_REGION` |
+
+**制作多镜头讲解视频**可在「常规生成 → 带图策略」选择「Q 版讲解员 · SVG 口型同步」。上传单人正面照，授权绘制，确认造型后填写主题。默认 GPT 编导与 Edge-TTS 晓伊只需配置 `OPENROUTER_API_KEY`。讲解员默认在左侧全程出镜，占画面宽度的 30%。可以调整位置、宽度、出镜范围和表情。选择「保存造型到此浏览器」后可在下次复用。
+
+在「图片创意动画 → 剪纸动画 → Q 版人像」确认画稿后，填入角色台词即可生成带配音的 12 秒短片。Motion 在本机根据语音驱动 SVG 的嘴唇、下巴和眉毛。留空台词可保留无声动画。
 
 本地 Qwen3-VL 可用 `QWEN_VL_DIR` 指定模型目录。选择云端服务时，请逐项查看要发送的内容与费用提示。详见[模型准备、配置及发送范围](docs/models.md)。
 
-## 从生成到工程
+## 在作品库修改分镜
 
-- **制作可修改的表演。** 在 SVG 动效中选择「原版 Agent Skill」。三个模型使用同一份 `take.json` 规范。Motion 在本地绑定、预览和导出。脚本校验失败时，原模型最多自动返修一次。[查看授权与修改流程](STUDIO.md#原版-agent-skill)
-- **导入剪辑台。** Agent Skill 成片附带已校验的画稿、骨骼和动作，可调幅度、锁机位、收藏表演。其他成片作为独立视频片段导入，支持调速、字幕、配音和排序。删除生成视频不会破坏已导入的镜头。
-- **选择画幅和背景。** 剪辑工程支持 16:9、9:16、3:4 和 1:1，合片时等比缩放并补边。SVG 动效支持内置场景、柔光棚拍、深色、山景及透明 WebM。分层全身人物支持发梢随动。
+选择常规生成的作品，点「播放此镜」检查单个镜头。点「修改此镜」后选择一种修改方式。
 
-<details>
-<summary><b>导入原画、编辑表演与配音</b></summary>
+| 需要调整的内容 | 操作 |
+| --- | --- |
+| 讲解内容或声音 | 选「台词与配音」，修改本镜台词或切换音色。授权后只重配这一镜，更新字幕和时间轴。开启口型同步的 Q 版讲解员会根据新配音重新驱动五官 |
+| 字幕文字 | 选「仅改字幕」。保留原声和口型，在本机替换字幕。清空文本可隐藏本镜字幕 |
+| 图解或背景 | 选「精修画面」，写明修改要求并授权 OpenRouter。保留原台词、配音和时长 |
 
-1. **选角色或导入原画。** 工作台自带三组角色与表演。导入 SVG 会调用 Motion 建立初始绑定。PNG、JPEG 由 Motion 在支持的 Metal 或 BF16 CUDA 环境中调用百度 Unlimited-SVG，首次使用可能需要下载权重。
-2. **编排镜头。** 从表演库添加镜头，调整顺序、速度、动作幅度和摄像机。生成预览会按修改后的动作数据重新渲染。满意后可以把它命名收藏，在其他项目里复用。
-3. **加台词并导出。** 每镜可以写一句字幕、选择配音。16:9 工程导出 1280 × 720、24 fps 的 H.264 MP4，内含 AAC 音轨和可选软字幕。导出记录保留每版影片和镜头参数清单。字幕轨可在播放器里切换。
+点「生成新版本」后可在本镜查看进度，完成后点「查看新版本」。未修改的镜头沿用原来的画面代码和配音，整片在本机重新合成，原片仍可访问。原图运镜与自动步态支持台词和字幕修改。可用功能取决于是否保留了分镜和音频等源文件。
 
-**可选配音**
+SVG 动效可在生成阶段选择画幅、背景和动作。「原版 Agent Skill」按 Motion 的动作规范生成脚本，支持确认前预览和返修。[查看授权与修改流程](STUDIO.md#原版-agent-skill)
 
-常规生成默认使用 Edge-TTS 晓伊，也可选 MiniMax。两者都需要联网，发送旁白前会逐项确认。Edge-TTS 无需配音密钥。
-
-生成页和剪辑台共用 `MINIMAX_API_KEY` 与 `MINIMAX_REGION`。可在 Studio 根目录的 `.env` 中配置后重启。留空或 `cn` 使用中国区，国际站账户填 `intl`。剪辑台另用 `MINIMAX_VOICES_JSON` 配置音色，例如 `MINIMAX_VOICES_JSON='{"旁白":"your-voice-id"}'`。网页仅显示音色名称。选择配音并确认导出后，剪辑台才会把对应台词交给 MiniMax。若配音长于镜头，导出会指出镜号，可缩短台词或放慢镜头。
-
-</details>
-
-<details>
-<summary><b>用本机接口接入自动化</b></summary>
-
-`GET /api/library` 读取角色、表演、工程与导出记录。脚本与编辑器共用同一组 JSON 命令：
-
-```http
-POST /api/command
-Content-Type: application/json
-
-{"op":"export","id":"last-light","revision":1}
-```
-
-从工程读取当前 revision 再提交。返回的 task 可在 `GET /api/task/<task>` 查询，完成后从 `/media/<result.id>/film.mp4` 获取影片。项目参数和镜头清单位于同目录的 `project.json`。有台词时还可以取 `captions.srt`。
-
-Unlimited Studio 负责保存素材、编排和交付。Unlimited Motion 负责把角色画稿、骨骼绑定和动作曲线渲染成可剪辑的镜头。当前每镜引用一位角色的一段表演，镜头之间以硬切拼接。
-
-生成队列和成片列表分别由 `GET /api/jobs` 和 `GET /api/runs` 提供。使用最新工程版本向 `/api/command` 发送 `{"op":"add-generated","id":"last-light","revision":1,"run":"<成片 id>"}`，随后查询工程任务。导入检查已完成的成片和版本指纹，拒绝过期工程。生成媒体使用 `/generated/`，工程媒体仍使用 `/media/`。
-
-</details>
+旧版工程数据仍保存在本机。在「作品库 → 历史导出」可下载过去导出的 MP4。旧工程无法继续编辑。
 
 [使用手册](STUDIO.md) · [模型与授权](docs/models.md) · [版本与联调](docs/validation.md) · [第三方组件](THIRD_PARTY_NOTICES.md) · [许可证](LICENSE)

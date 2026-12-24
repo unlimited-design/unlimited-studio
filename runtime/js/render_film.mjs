@@ -8,12 +8,13 @@ const { checkBoundActor } = await motionModule('walk');
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { launchBrowser } from './cdp.mjs';
+import { makePresenter } from './presenter.mjs';
 
 function readStdin() {
   return fs.readFileSync(0, 'utf-8');
 }
 
-function buildStageHtml(theme, genre) {
+function buildStageHtml(theme, genre, withPresenter) {
   const font = theme?.font || "'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif";
   const bg = theme?.bg || '#0b1220';
   const primary = theme?.primary || '#38bdf8';
@@ -138,11 +139,21 @@ function buildStageHtml(theme, genre) {
     pointer-events: none;
     z-index: 15;
   }
+  .lecture {
+    background:radial-gradient(ellipse at 50% 40%, color-mix(in srgb, ${primary} 19%, ${bg}), ${bg} 75%);
+  }
+  .lecture #stage { inset:auto; border-radius:24px; overflow:hidden; contain:strict;
+    background:${bg}; box-shadow:0 0 0 1px #ffffff24,0 12px 32px #0002; }
+  .lecture #presenter { position:absolute; z-index:17; pointer-events:none; }
+  .lecture #subtitle-wrap { bottom:33px; }
+  .lecture #subtitle { font-size:31px; }
+  .lecture #shot-badge,.lecture #film-title {max-width:48%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
 <body>
-  <div id="root">
+  <div id="root" class="${withPresenter?'lecture':''}">
     <div id="stage"></div>
+    ${withPresenter?'<div id="presenter"></div>':''}
     <div id="fade-veil"></div>
     <div id="topbar">
       <div id="shot-badge"><span id="shot-index">01</span><span id="shot-title"></span></div>
@@ -173,6 +184,8 @@ async function main() {
   const fps = timeline.fps || 24;
   const totalDuration = timeline.total_duration;
   const totalFrames = Math.max(1, Math.round(totalDuration * fps));
+  const lecturer = timeline.presenter
+    ? makePresenter(timeline.presenter,fps,totalFrames,timeline.shots.length) : null;
   const sharedBaseCode = timeline.shared_base_path
     ? fs.readFileSync(timeline.shared_base_path, 'utf-8')
     : null;
@@ -239,7 +252,28 @@ async function main() {
     for (let i = 0; i < workers; i++) {
       const browser = await launchBrowser({width, height});
       browsers.push(browser);
-      await offlineStage(browser, buildStageHtml(timeline.theme, timeline.genre));
+      await offlineStage(browser, buildStageHtml(timeline.theme, timeline.genre, !!lecturer));
+      if (lecturer) {
+        // Shadow roots keep generated gradients, CSS and clip IDs away from the rig.
+        await browser.evalJson(`(() => {
+          const stage=document.getElementById('stage'), host=document.getElementById('presenter');
+          const diagram=stage.attachShadow({mode:'closed'}), actor=host.attachShadow({mode:'closed'});
+          const place=(el,box,h)=>Object.assign(el.style,{left:box.x+'px',top:box.y+'px',
+            width:box.width+'px',height:h+'px'});
+          window.drawLecture=(scene,{actor:box,diagram:panel,svg})=>{
+            place(stage,panel,panel.height);
+            place(host,box,box.width);
+            diagram.innerHTML=scene;
+            actor.innerHTML=svg;
+            for(const root of [diagram,actor]) {
+              const canvas=root.querySelector('svg');
+              if (!canvas) continue;
+              if (!canvas.hasAttribute('viewBox')) canvas.setAttribute('viewBox','0 0 1280 720');
+              Object.assign(canvas.style,{width:'100%',height:'100%',display:'block'});
+            }
+          };
+        })()`);
+      }
       if (reusePhoto) {
         await browser.evalJson(`(() => { window.__studioPhoto = ${JSON.stringify(photo)}; })()`);
       }
@@ -261,7 +295,7 @@ async function main() {
       const lead = active.repeatsLens ? Math.min(.5, active.shot.duration/4) : 0;
       const sceneT = localT + lead * Math.max(0, 1-localT/Math.max(4*lead, .001))**2;
       const svg = await active.worker.render(sceneT);
-        checkBoundActor(active.ctx.assets, svg);
+      checkBoundActor(active.ctx.assets, svg);
       const subText = findActiveSubtitle(active.shot.cues, localT);
 
       const fadeDur = timeline.continuous_camera === true ? 0 : 0.16;
@@ -279,8 +313,11 @@ async function main() {
       const markup = reusePhoto
         ? `${JSON.stringify(svg.split(photo))}.join(window.__studioPhoto)`
         : JSON.stringify(svg);
+      const draw = lecturer
+        ? `window.drawLecture(${markup},${JSON.stringify(lecturer(f,active.idx))})`
+        : `document.getElementById('stage').innerHTML = ${markup}`;
       await browser.evalJson(`(() => {
-        document.getElementById('stage').innerHTML = ${markup};
+        ${draw};
         document.getElementById('shot-index').textContent = ${JSON.stringify(idxLabel)};
         document.getElementById('shot-title').textContent = ${JSON.stringify(active.shot.title || '')};
         document.getElementById('fade-veil').style.opacity = ${JSON.stringify(veilOpacity.toFixed(3))};
