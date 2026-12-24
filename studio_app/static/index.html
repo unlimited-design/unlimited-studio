@@ -269,15 +269,15 @@
             <input hidden type="file" id="creative-file" accept="image/png,image/jpeg,image/webp">
             <label id="creative-options-title">选择玩法</label>
             <div id="creative-options" role="group" aria-labelledby="creative-options-title">
-              <button type="button" data-preset="paper">剪纸动画<small>通用剪纸 · Q 版人像</small></button>
+              <button type="button" data-preset="paper">剪纸动画<small>Q 版人像 · 通用剪纸</small></button>
               <button type="button" data-preset="drawing">让画动起来<small>保留笔触，角色做动作</small></button>
               <button type="button" data-preset="painter">手绘动画<small>跟着笔尖，逐笔成画</small></button>
               <button type="button" data-preset="storybook">绘本动画<small>为主角编一段小故事</small></button>
               <button type="button" data-preset="free">自由创作<small>自定风格、动作与镜头</small></button>
             </div>
             <div id="paper-toggle" class="create-modes" role="group" aria-label="剪纸方式">
-              <button id="paper-direct" type="button">通用剪纸</button>
               <button id="paper-portrait" type="button">Q 版人像 · 先预览</button>
+              <button id="paper-direct" type="button">通用剪纸</button>
             </div>
             <div id="portrait-box" hidden>
               <div class="steps"><span>1 生成头像</span><i></i><span>2 确认人像</span><i></i><span>3 制作动画</span></div>
@@ -539,7 +539,7 @@
       function note(text,error=false) { msg.textContent=text; msg.dataset.error=String(error); }
       const p = key=>document.getElementById('portrait-'+key);
       const portraitTab=document.getElementById('paper-portrait'), directTab=document.getElementById('paper-direct');
-      let portraitOn=new URLSearchParams(location.search).get('paper')==='portrait', draft={};
+      let portraitOn=new URLSearchParams(location.search).get('paper')!=='direct', draft={};
       function syncPortrait() {
         const active=preset==='paper' && portraitOn;
         document.getElementById('paper-toggle').hidden=preset!=='paper';
@@ -562,8 +562,7 @@
       function paperTab(on) {
         portraitOn=on;
         const url=new URL(location.href);
-        if (on) url.searchParams.set('paper','portrait');
-        else url.searchParams.delete('paper');
+        url.searchParams.set('paper',on?'portrait':'direct');
         history.replaceState(history.state,'',url);
         note('');
         syncPortrait();

@@ -79,9 +79,21 @@ try {
     elById('creative-file').files=files.files;
     elById('creative-file').dispatchEvent(new Event('change'));`);
   await checkHint('creative',['OPENROUTER_API_KEY']);
+  async function checkPaperMode(portrait) {
+    assert.equal(await evaluate("elById('paper-portrait').getAttribute('aria-pressed')"), String(portrait));
+    assert.equal(await evaluate("elById('paper-direct').getAttribute('aria-pressed')"), String(!portrait));
+    assert.equal(await evaluate("elById('portrait-box').hidden"), !portrait);
+    assert.equal(await evaluate("elById('creative-direct').hidden"), portrait);
+    assert.equal(await evaluate("elById('creative-topic').required"), !portrait);
+  }
+  await checkPaperMode(true);
+  await review('portrait-start');
+  await evaluate("elById('paper-direct').click()");
+  await checkPaperMode(false);
+  assert.equal(await evaluate("new URLSearchParams(location.search).get('paper')"), 'direct');
   await review('creative-submit');
   await evaluate("elById('paper-portrait').click()");
-  await review('portrait-start');
+  await checkPaperMode(true);
   await evaluate("elById('mode-svg').click()");
   await checkHint('svg',[]);
   await evaluate("changeField('svg-engine','qianfan');changeField('svg-planner','openrouter')");

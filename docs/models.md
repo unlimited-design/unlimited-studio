@@ -59,6 +59,8 @@ DeepSeek 与 GPT 的授权分开。使用 DeepSeek、原图运镜和 Edge-TTS只
 
 ## 图片创意动画
 
+「剪纸动画」默认选中「Q 版人像 · 先预览」。上传单人正面照后，先预览并确认头像，再选择场景和动作。其他题材可切换到「通用剪纸」，直接填写创意描述。
+
 普通创意动画和 Q 版人像预览都只使用 OpenRouter 的 GPT-6.3 Astra。表单先向 `POST /api/creative/preflight` 发送 `{"provider":"OpenRouter"}`，预览人像时另带 `"portrait":true`。预检无需图片、创意描述或密钥。服务返回 `services` 和 `errors`，缺少配置时页面阻止上传。
 
 确认后才向 `POST /api/creative` 或 `POST /api/paper-portrait/start` 发送图片，使用 `provider="OpenRouter"` 和 `cloud_consent=true`。服务端再次校验模型、授权和密钥，失败时不会创建任务或启动人像预览。已确认的人像可在本机合成剪纸动画，无需再次识图。
