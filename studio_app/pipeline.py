@@ -1,4 +1,4 @@
-"""End-to-end 5-stage Open Motion pipeline with Cross-Shot Shared Base Rig & L1/L2 Self-Healing."""
+"""End-to-end 5-stage Unlimited Studio pipeline with Cross-Shot Shared Base Rig & L1/L2 Self-Healing."""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed

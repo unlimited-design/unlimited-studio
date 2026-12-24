@@ -1,4 +1,4 @@
-"""Open Motion Studio HTTP service for generation, playback, editing and rig previews."""
+"""Unlimited Studio HTTP service for generation, playback, editing and rig previews."""
 from __future__ import annotations
 
 import argparse
@@ -1145,7 +1145,7 @@ class StudioHandler(BaseHTTPRequestHandler):
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Open Motion Studio")
+    parser = argparse.ArgumentParser(description="Unlimited Studio")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=7816)
     args = parser.parse_args(argv)

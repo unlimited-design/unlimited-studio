@@ -40,7 +40,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Verify Motion revision, interface and private package inputs
+      - name: Verify Motion revision, interface and source package inputs
         run: |
           test "$(git -C "$UNLIMITED_MOTION_ROOT" rev-parse HEAD)" = "$MOTION_REF"
           python scripts/package_studio.py --check
@@ -54,7 +54,7 @@ jobs:
       - run: python -m pytest -q tests test_studio.py test_integration.py
       - run: node --test tests/js/*.test.mjs
       - run: node scripts/check_studio_queue.mjs
-      - name: Launch the private source package without a checkout override
+      - name: Launch the Studio source package without a checkout override
         run: |
           python scripts/package_studio.py "$RUNNER_TEMP/studio.tar.gz"
           mkdir "$RUNNER_TEMP/package"

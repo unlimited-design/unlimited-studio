@@ -12,9 +12,9 @@
 
 推荐 Python 3.12、Node.js 24、Chrome 或 Chromium、FFmpeg 和 FFprobe。工作台需要 [Unlimited Motion 接口 v1](https://github.com/unlimited-design/unlimited-motion/blob/main/docs/engine.md)。若系统没有 librsvg，工作台会使用依赖中的 resvg-py。
 
-**已有源码包**　解压后保留并排的两个目录，进入 `unlimited-studio`，直接执行下方的安装步骤。
+**已有双仓源码包**　解压后将 `unlimited-studio/` 和 `unlimited-motion/` 放在同一目录。进入 `unlimited-studio/`，跳到下方的「安装和启动」。
 
-**从 Git 安装**　需要此仓库的读取权限。以下命令把 Motion 固定在[通过联调的提交](docs/validation.md)。已有两仓时，在 Studio 根目录运行最后一条检查命令即可。
+**从 Git 安装**　以下命令会克隆两个公开仓库，并将 Motion 固定在[通过联调的提交](docs/validation.md)。如果两个仓库已并排放置，在 Studio 根目录运行最后一条检查命令即可。
 
 ```sh
 (
@@ -51,7 +51,7 @@ python -m pip check
 
 ## 配置模型
 
-**在 `unlimited-studio/.env` 配置。** 如果根目录还没有 `.env`，从 [.env.example](.env.example) 复制一份。仅填写需要的项，保存后重启工作台。已设置的进程环境变量优先。密钥只留在本机。
+**在 `unlimited-studio/.env` 配置。** 如果根目录还没有 `.env`，从 [.env.example](.env.example) 复制一份。仅填写需要的项，保存后重启工作台。已设置的进程环境变量优先。工作台从本机读取密钥，调用云端服务时将对应密钥发给服务商用于认证。请勿提交 `.env`。
 
 ```sh
 test -f .env || cp .env.example .env
