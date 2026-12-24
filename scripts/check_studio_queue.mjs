@@ -7,6 +7,7 @@ import {launchBrowser} from '../runtime/js/cdp.mjs';
 
 const html = await readFile(process.argv[2] || new URL('../studio_app/static/index.html', import.meta.url));
 const theme = await readFile(new URL('../studio_app/static/theme.css', import.meta.url));
+const library = await readFile(new URL('../studio_app/static/library.js', import.meta.url));
 let submitted;
 let preflight;
 const jobs = Array.from({length: 123}, (_, i) => ({
@@ -21,6 +22,7 @@ const revisions = [];
 let failNextPage = false;
 const server = createServer(async (req, res) => {
   const json = data => res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify(data));
+  if (req.url === '/library.js') return res.writeHead(200, {'Content-Type':'text/javascript'}).end(library);
   if (req.url === '/theme.css') return res.writeHead(200, {'Content-Type':'text/css'}).end(theme);
   if (req.url === '/create') return res.writeHead(200, {'Content-Type':'text/html; charset=utf-8'}).end(html);
   const {pathname, searchParams} = new URL(req.url, 'http://localhost');

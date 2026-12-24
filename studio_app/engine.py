@@ -1,4 +1,4 @@
-"""Only one CLI boundary for project shots and reviewed Skill versions."""
+"""CLI boundary for reviewed Skill versions."""
 import os
 import subprocess
 import sys

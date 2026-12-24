@@ -118,5 +118,5 @@ header nav a { white-space: nowrap; text-align: center; }
 }
 @media (max-width: 359px) {
   .brand span { display: none; }
-  header nav { display: grid; grid-template-columns: 1fr 1fr; }
+  header nav { display: grid; grid-template-columns: repeat(3, 1fr); }
 }

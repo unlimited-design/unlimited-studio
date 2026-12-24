@@ -13,7 +13,7 @@ import time
 
 from PIL import Image, ImageOps
 
-from . import llm, photo_storyboard
+from . import llm, photo_storyboard, shot_revision
 from .film_inputs import prepare_input
 from .eye_focus import locate, wants_eye
 from .tts import DEFAULT_TTS, TTS_ENGINES, synthesize_shot_audio, resolve_minimax_voice, concat_wavs
@@ -64,7 +64,7 @@ def _speak(work, board, fps, voice, report, engine=DEFAULT_TTS):
         tracks.append(wav)
         shots.append({"id": sid, "camera": scene["camera"], "title": scene["title"],
                       "narration": "".join(scene["lines"]), "start_s": round(clock, 4),
-                      "duration": info["duration"], "cues": info["cues"], "voice": info["voice"]})
+                      "duration": info["duration"], "cues": info["cues"], "voice": info["voice"], "tts": engine})
         clock += info["duration"]
     total = concat_wavs(tracks, audio / "master.wav")
     return {"title": board["title"], "shots": shots, "fps": fps, "total_duration": total,
@@ -84,8 +84,6 @@ def _check_film(path, timeline):
 
 def generate(topic, out_mp4, *, image_path, fps, shot_count, voice, report, resume=False,
              image_mode="original", tts_engine=DEFAULT_TTS):
-    from .pipeline import _run_node_json
-
     if tts_engine not in TTS_ENGINES:
         raise ValueError("未知配音引擎")
     if not image_path or image_mode not in ("original", "auto_stride"):
@@ -121,17 +119,7 @@ def generate(topic, out_mp4, *, image_path, fps, shot_count, voice, report, resu
     timeline = _speak(work, board, fps, voice, report, tts_engine)
     _write(work / "timeline.json", timeline)
     t2 = time.monotonic()
-    report(55, "本地合成 · 准备镜头")
-    temp = out_mp4.with_suffix(".rendering.mp4")
-
-    def on_progress(evt):
-        report(55 + round(42*evt["frame"]/timeline["total_frames"]),
-               f"本地合成 · {evt['frame']} / {timeline['total_frames']} 帧")
-
-    _run_node_json("local_film.mjs", {"asset": asset, "timeline": timeline, "output": str(temp),
-                   "motion": tracks if tracks.get("rig") else None,
-                   "audio": str(work / "audio" / "master.wav")}, timeout=600, on_progress=on_progress)
-    codecs = _check_film(temp, timeline)
+    temp, codecs = _render(out_mp4, timeline, asset, tracks, report)
     t3 = time.monotonic()
     evidence = {"topic": topic, "mode": "photo",
                 **receipt, "provider": route.id, "resumed_plan": reuse, "asset_calls": tracks.get("sources", []),
@@ -149,3 +137,57 @@ def generate(topic, out_mp4, *, image_path, fps, shot_count, voice, report, resu
     _write(work / "evidence.json", evidence)
     report(100, "本地合成完成")
     return evidence
+
+
+def _render(output, timeline, asset, tracks, report):
+    from .pipeline import _run_node_json
+    report(55, "本地合成 · 准备镜头")
+    temp = output.with_suffix(".rendering.mp4")
+
+    def on_progress(evt):
+        report(55 + round(42*evt["frame"]/timeline["total_frames"]),
+               f"本地合成 · {evt['frame']} / {timeline['total_frames']} 帧")
+
+    _run_node_json("local_film.mjs", {"asset": asset, "timeline": timeline, "output": str(temp),
+                   "motion": tracks if tracks.get("rig") else None,
+                   "audio": str(output.parent / "audio/master.wav")}, timeout=600, on_progress=on_progress)
+    return temp, _check_film(temp, timeline)
+
+
+def revise(src, change, output, report):
+    """Reuse the local camera plan, without another image upload or duplicate photo."""
+    dest = output.parent
+    saved = json.loads((src / "local-plan.json").read_text(encoding="utf-8"))
+    timeline = json.loads((src / "timeline.json").read_text(encoding="utf-8"))
+    ev = json.loads((src / "evidence.json").read_text(encoding="utf-8"))
+    sid = change["shot_id"]
+    shot_revision.check_shots(timeline, [sid])
+    tracks = saved["tracks"]
+    asset = None
+    if not tracks.get("rig"):
+        root = src.parent / saved.get("image_job", src.name)
+        if root.resolve() != root or root.parent != src.parent or root.name in ("", ".", ".."):
+            raise ValueError("无效的原图来源")
+        image = next((f for f in root.iterdir() if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
+                      and f.is_file() and not f.is_symlink()
+                      and hashlib.sha256(f.read_bytes()).hexdigest() == saved["request"]["input_sha256"]), None)
+        if not image:
+            raise ValueError("原图已变更或丢失，无法重新合成")
+        saved["image_job"] = root.name
+        asset = _asset(image, ev["topic"])
+    shot_revision.copy_master(src, dest, timeline)
+    report(22, "更新本镜台词和字幕")
+    shot_revision.revise(timeline, None, change, dest)
+    if change["edit_kind"] == "speech":
+        index = next(i for i, s in enumerate(timeline["shots"]) if s["id"] == sid)
+        saved["storyboard"]["shots"][index]["lines"] = [timeline["shots"][index]["narration"]]
+    _write(dest / "local-plan.json", saved)
+    _write(dest / "timeline.json", timeline)
+    temp, codecs = _render(output, timeline, asset, tracks, report)
+    ev.pop("stage_seconds", None)
+    ev.update(edited_shots={sid: change["edit_kind"]}, total_duration=timeline["total_duration"],
+              total_frames=timeline["total_frames"], codecs=codecs, source_dir=str(src),
+              mp4_sha256=hashlib.sha256(temp.read_bytes()).hexdigest())
+    temp.replace(output)
+    _write(dest / "evidence.json", ev)
+    return ev

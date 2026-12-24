@@ -141,6 +141,57 @@ try {
       assert.deepEqual(await evaluate('submissions.shift()'),[path,'OpenRouter',true,['creative'],true]);
       if (button==='creative-submit') await evaluate("elById('paper-portrait').click()");
     }
+    // Simulate a confirmed drawing. Real preflight, no model request or render.
+    await waitFor('!elById("portrait-start").disabled');
+    await evaluate(`
+      window.films=[];
+      const checkedFetch=window.fetch;
+      window.fetch=(url,init)=>{
+        if (init?.method!=='POST' || !url.startsWith('/api/paper-portrait/') ||
+            url.endsWith('/preflight')) return checkedFetch(url,init);
+        if (url.endsWith('/start')) return Response.json({token:'test'});
+        if (url.endsWith('/preview')) return Response.json({
+          sha:'proof',svg:'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'
+        });
+        if (url.endsWith('/confirm')) return Response.json({sha:'proof'});
+        if (url.endsWith('/film')) {
+          films.push(JSON.parse(init.body));
+          return Response.json({error:'fixture stop'},{status:400});
+        }
+        return Response.json({});
+      };
+      elById('portrait-start').click();
+    `);
+    const approve = () => evaluate("document.querySelector('#cloud-items input').click();elById('cloud-accept').click()");
+    await waitFor('elById("cloud-review").open');
+    await approve();
+    await waitFor('!elById("portrait-confirm").hidden && !elById("portrait-confirm").disabled');
+    await evaluate("elById('portrait-confirm').click()");
+    await waitFor('!elById("portrait-film").hidden && !elById("portrait-render").disabled');
+    assert.ok(await evaluate("elById('portrait-voice').hidden"));
+    await evaluate("elById('portrait-render').click()");
+    await waitFor('films.length===1 && !elById("portrait-render").disabled');
+    const silent = await evaluate('films.shift()');
+    assert.equal(silent.tts, 'none');
+    assert.ok(!silent.cloud_consent);
+    await evaluate(`
+      elById('portrait-dialogue').value='你好';
+      elById('portrait-dialogue').dispatchEvent(new Event('input'));
+    `);
+    assert.ok(await evaluate("!elById('portrait-voice').hidden && elById('portrait-tts').value==='edge'"));
+    await review('portrait-render', null);
+    assert.equal(await evaluate('films.length'), 0);
+    await evaluate("changeField('portrait-tts','minimax')");
+    await checkHint('portrait',['MINIMAX_API_KEY']);
+    await review('portrait-render','MINIMAX_API_KEY');
+    await evaluate("changeField('portrait-tts','edge');elById('portrait-render').click()");
+    await waitFor('elById("cloud-review").open');
+    await approve();
+    await waitFor('films.length===1');
+    const voiced = await evaluate('films.shift()');
+    assert.deepEqual(voiced, {...silent, tts:'edge', dialogue:'你好', approved_services:['edge'], cloud_consent:true});
+    assert.equal(voiced.image_b64, undefined);
+    assert.deepEqual(await evaluate('calls.slice(-3)'), Array(3).fill(['/api/paper-portrait/preflight',false]));
   }
   console.log('Cloud checks OK: generation, creative, portrait, SVG, voice, rig. No uploads or jobs.');
 } finally { await tab.close(); }

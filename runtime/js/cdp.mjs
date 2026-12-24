@@ -155,6 +155,7 @@ export async function launchBrowser({ width = 1280, height = 720 } = {}) {
     `--remote-debugging-port=${port}`,
     `--user-data-dir=${userDataDir}`,
     '--headless=new',
+    ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
     '--disable-dev-shm-usage',
     '--hide-scrollbars',
     '--mute-audio',

@@ -21,7 +21,7 @@ async function checkTabs() {
   const tabs = await check(`Array.from(document.querySelectorAll('header nav a'))
     .filter(a => a.getClientRects().length).map(a => [a.pathname, a.innerText.trim()])`);
   assert.deepEqual(tabs, [
-    ['/create', '新建生成'], ['/library', '作品库'], ['/rig', '自动骨骼'], ['/editor', '剪辑台'],
+    ['/create', '新建生成'], ['/library', '作品库'], ['/rig', '自动骨骼'],
   ]);
 }
 
@@ -35,23 +35,12 @@ async function checkNavigation() {
   }
 }
 
-async function checkEditor(width) {
-  await check("document.querySelector('nav a[href=\"/editor\"]').click()");
-  await waitFor("!!document.querySelector('#strip .clip')");
-  assert.deepEqual(await check(`[location.pathname,document.querySelector('nav [aria-current=page]').pathname,
-    getComputedStyle(document.documentElement).colorScheme,document.documentElement.scrollWidth<=innerWidth]`),
-    ['/editor','/editor','dark',true]);
-  await checkTabs();
-  if(process.argv[3]) await writeFile(process.argv[3] + '/editor-' + width + '.png',await tab.screenshotPng());
-  for(const action of ['projects','history','library','generated','import','new','collect']) {
-    await check(`document.querySelector('[data-act="${action}"]').click()`);
-    await waitFor("!!document.querySelector('#modal[open]')");
-    assert.ok(await check("document.querySelector('#modal').scrollWidth <= document.querySelector('#modal').clientWidth"));
-    await check("document.querySelector('#close').click()");
-  }
-  await check("document.querySelector('nav a[href=\"/create\"]').click()");
-  await waitFor("location.pathname==='/create' && !!document.querySelector('nav [aria-current=page]')");
-  assert.equal(await check("document.querySelector('.view.active').id"), 'view-create');
+async function checkLibrary(width) {
+  await check("document.querySelector('nav [data-tab=library]').click()");
+  assert.equal(await check("document.querySelectorAll('a[href^=\"/editor\"]').length"),0);
+  assert.ok(await check("document.documentElement.scrollWidth <= innerWidth"));
+  if (process.argv[3]) await writeFile(process.argv[3] + '/library-' + width + '.png', await tab.screenshotPng());
+  await check("document.querySelector('nav [data-tab=create]').click()");
 }
 
 try {
@@ -76,15 +65,15 @@ try {
   }
   await checkNavigation();
   if (process.argv[3]) await writeFile(process.argv[3] + '/desktop.png', await tab.screenshotPng());
-  await checkEditor(1440);
+  await checkLibrary(1440);
   await tab.send('Emulation.setDeviceMetricsOverride', {width:390, height:844, deviceScaleFactor:1, mobile:true});
   await checkNavigation();
   if (process.argv[3]) await writeFile(process.argv[3] + '/mobile.png', await tab.screenshotPng());
-  await checkEditor(390);
+  await checkLibrary(390);
   await tab.send('Page.navigate', {url:base + '/create#tech'});
   await waitFor("location.hash === '#tech' && !!document.querySelector('nav [data-tab=create][aria-current=page]')");
   assert.equal(await check("document.querySelector('.view.active').id"), 'view-create');
-  console.log('Unlimited Studio OK: home, desktop/mobile editor and dialogs, creation modes, library, rig, legacy link fallback');
+  console.log('Unlimited Studio OK: home, desktop/mobile library, creation modes, library, rig, legacy link fallback');
 } finally {
   await tab.close();
 }

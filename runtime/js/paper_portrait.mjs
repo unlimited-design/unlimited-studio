@@ -1,6 +1,6 @@
-export function paperPortrait(look, scene, motion) {
+export function paperPortrait(look, scene, motion, speech=null) {
   // A single vector rig drives the transparent proof and every rendered frame.
-  // The caller supplies validated shape choices and RGB swatches only.
+  // The optional speech drive contains only local, numeric samples at film fps.
   const TRACKS={
     gates: [[0, 0], [.36, 0], [.75, .042], [1.4, .44], [2.12, .91], [2.86, 1], [12, 1]],
     push: [[0, .942], [2, .967], [5.6, 1], [9.3, 1.013], [11.5, 1.005], [12, 1.005]],
@@ -138,7 +138,7 @@ export function paperPortrait(look, scene, motion) {
  P('M-28 7Q0 45 28 7Q24 32 0 34Q-23 31 -28 7', lit(look.iris))+
  C(-11*side, -16, 10, '#fffef4')+C(12*side, -10, 4.3, '#fffce2')+C(-19*side, 6, 2.7, paper)+
  sparkle(10*side, 13, .81)+S('M-17 21Q-15 24 -11 25M10 26Q14 25 18 20', '#ffdb8e', 2);
-    const brow=G('translate(0 '+f(-smile*3)+')', P('M-47 -52Q-32 -75 -3 -68Q11 -65 18 -60Q14 -56 10 -58C-12 -63 -35 -66 -47 -52', hairInk));
+    const brow=G('translate(0 '+f(-smile*3-4*(p.speech?.accent??0))+')', P('M-47 -52Q-32 -75 -3 -68Q11 -65 18 -60Q14 -56 10 -58C-12 -63 -35 -66 -47 -52', hairInk));
     return G('translate(224 273) scale('+eyeWidth+' 1)', brow+
   '<clipPath id="'+id+'">'+P(shape, 'white')+'</clipPath>'+
   G('', P(shape, '#fffdf4')+G(T(1.3+5.7*p.look*side, -1.3*smile-2*p.look), iris), 'clip-path="url(#'+id+')" '+alpha(sm(open*4)))+
@@ -156,15 +156,31 @@ export function paperPortrait(look, scene, motion) {
     S(glasses==='round'?'M-45 -26Q-37 -42 -20 -45':'M-48 -24Q-48 -36 -35 -36', '#ffdfb4', 3)+C(-55, -11, 2.4, trim)))+
     S('M281 267Q300 254 319 267', '#382638', 6.5);
   }
+  function speakingLip(voice, joy) {
+    // Both curves share corners and meet exactly at rest. The tongue uses this
+    // same contour as a clip, in the head's coordinate system.
+    const open=clamp(voice.open), round=clamp(voice.round);
+    const width=20+joy*4+open*5-round*10;
+    const left=f(300-width), right=f(300+width);
+    const corner=f(342-joy*4+round*3);
+    const center=347+joy*2;
+    const upper=f(center-(10+round*4)*open);
+    const lower=f(center+(24+round*3)*open);
+    const a=f(300-width*.65), b=f(300+width*.65);
+    return 'M'+left+' '+corner+'C'+a+' '+upper+' '+b+' '+upper+' '+right+' '+corner+
+      'C'+b+' '+lower+' '+a+' '+lower+' '+left+' '+corner+'Z';
+  }
   function cheeks(p) {
     const joy=clamp(p.smile);
     const wide=face==='wide'?1.055:face==='oval'?.941:1;
-    const facePath='M132 215Q136 67 300 67Q463 68 468 225L465 285C460 367 385 414 300 418C215 415 141 371 135 285Z';
-    const lip='M'+f(280-joy*4)+' '+f(341-joy*3)+'Q300 350 '+f(320+joy*4)+' '+f(341-joy*3)+'C315 '+f(350+joy*20)+' 285 '+f(350+joy*20)+' '+f(280-joy*4)+' '+f(341-joy*3)+'Z';
+    const jaw=5*(p.speech?.open??0);
+    const facePath='M132 215Q136 67 300 67Q463 68 468 225L465 285C460 367 385 '+f(414+jaw)+' 300 '+f(418+jaw)+'C215 '+f(415+jaw)+' 141 371 135 285Z';
+    const lip=p.speech?speakingLip(p.speech, joy):
+      'M'+f(280-joy*4)+' '+f(341-joy*3)+'Q300 350 '+f(320+joy*4)+' '+f(341-joy*3)+'C315 '+f(350+joy*20)+' 285 '+f(350+joy*20)+' '+f(280-joy*4)+' '+f(341-joy*3)+'Z';
     const head=G('translate(300 0) scale('+wide+' 1) translate(-300 0)',
       pair(() => E(132, 304, 29, 34, skin, edge(3.4, '#67333b'))+P('M113 304Q118 276 140 304Q122 297 125 316Q117 315 113 304', shade))+
    cut(facePath, u('face'), 3.9, mix(shade, ink, .6))+
-   P('M139 272C145 347 211 399 300 406C389 401 456 348 462 269L462 294Q448 401 300 416Q147 397 139 289Z', shade, alpha(.45)));
+   P('M139 272C145 347 211 399 300 '+f(406+jaw)+'C389 401 456 348 462 269L462 294Q448 401 300 '+f(416+jaw)+'Q147 397 139 289Z', shade, alpha(.45)));
     let chin='';
     if (beard==='full') {
       chin=P('M147 298Q164 360 221 373Q239 378 258 371Q300 390 342 371Q361 378 379 373Q436 360 453 298Q447 415 300 424Q153 415 147 298', hue);
@@ -268,10 +284,29 @@ export function paperPortrait(look, scene, motion) {
     return G(tr, hairBack(p))+G('translate(0 '+f(2.8*p.breath)+')', clothes())+
     G(tr, cheeks(p)+fringe()+hairpin());
   }
-  function preview() {
-    const pose={nod: 0, tilt: 0, breath: 0, look: 0, smile: .74, blink: 0, hair: 0};
+  function transparent(pose) {
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="1800" height="1800"><defs>'+characterDefs+'</defs>'+avatar(pose)+'</svg>';
   }
+  const neutral={nod:0, tilt:0, breath:0, look:0, smile:.74, blink:0, hair:0};
+  function preview() { return transparent(neutral); }
+  // Use the film clock, so a cut never resets breathing, gaze or a blink.
+  function frame(t, voice, {expressions=true, side='left'}={}) {
+    const pose={...neutral};
+    if (voice) pose.speech={...voice, accent:expressions?voice.accent:0};
+    if (expressions) {
+      const beat=voice?.accent??0;
+      const phase=(t+.18*Math.sin(t*1.1))%3.86;
+      pose.blink=sm((phase-2.24)/.105)*(1-sm((phase-2.37)/.16));
+      pose.look=(side==='left'?1:-1)*.83*sm((Math.sin(.97*t-.85)-.32)*2);
+      pose.nod=.52*Math.sin(2.3*t)+1.8*beat;
+      pose.tilt=1.9*Math.sin(1.17*t)+.75*Math.sin(2.2*t);
+      pose.breath=.72*Math.sin(1.85*t);
+      pose.hair=1.25*Math.sin(1.17*t-.32);
+      pose.smile=.53+.18*Math.sin(1.3*t)+.24*beat;
+    }
+    return transparent(pose);
+  }
+  if (scene===null) return {preview, frame};
   function portrait(p) {
     return G('translate(640 '+f(92+p.lift)+') scale(.975) translate(-300 0)', avatar(p));
   }
@@ -355,7 +390,8 @@ export function paperPortrait(look, scene, motion) {
  G(T(180-1.5*t, 368, 0, .63), ref('cloud'), alpha(.9))+G(T(1112-3*t, 366, 0, .91), ref('cloud'), alpha(.86));
     world+=C(640, 351, 313, '#a21d2a', 'filter="url(#shade)"');
     let inside=sky+ref('cloud', T(342+1.6*t, 257, 0, .64))+ref('cloud', T(737+2.6*t, 204, 0, .8));
-    inside+=G('', portrait(p), 'filter="url(#shade)"');
+    const voice=speech?.[Math.round(t*30)];
+    inside+=G('', portrait(voice?{...p,speech:voice}:p), 'filter="url(#shade)"');
     world+=G('', inside, 'clip-path="url(#moon)"')+bezel;
     if (scene==='jade') {
       world+=bamboo(t, 1)+bamboo(t, -1);
@@ -405,4 +441,8 @@ export function paperPortrait(look, scene, motion) {
   P('M-4 271L-11 325H11L4 271Z', '#ce3b32')+ref('pinFlower', T(0, 172, 0, .82)))).join('');
   }
   return {TRACKS, render, preview};
+}
+
+export function portraitRig(look) {
+  return paperPortrait(look, null, null);
 }

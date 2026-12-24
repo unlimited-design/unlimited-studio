@@ -13,7 +13,7 @@ import re
 import os
 from typing import Any, Callable
 
-from . import RUNNER_DIR, llm
+from . import RUNNER_DIR, llm, presenter, shot_revision, tts
 from .assets import prepare_local_asset, subject_hint
 from .diagram import diagram_candidate, diagram_layout
 from .layered_rig import animal_interaction, build_layered_rig, configure_animal
@@ -465,6 +465,8 @@ def run_pipeline(
 
     if tts_engine not in TTS_ENGINES:
         raise ValueError("未知配音引擎")
+    if image_mode == "q_presenter" and image_path is not None:
+        raise ValueError("讲解员任务禁止使用原图")
     if image_path is not None and image_mode != "diagram" and cloud_consent is not True:
         raise ValueError("带图生成需授权上传至所选模型服务")
     if image_path and image_mode in ("original", "auto_stride"):
@@ -496,6 +498,11 @@ def run_pipeline(
 
     # Stage 1: Local asset prep (or Unlimited-SVG vectorization) + storyboard planning
     effective_image_mode = resolve_image_mode(topic, image_mode) if image_path is not None else "none"
+    character = None
+    if image_mode == "q_presenter":
+        _report(5, "阶段 1/4 · 核对已确认的 SVG 讲解员")
+        character = presenter.load(work_dir)
+        effective_image_mode = image_mode
     from .auto_stride import prepare, wants_pickup, wants_stride
     binding = rig = None
     layout = None
@@ -832,7 +839,12 @@ def run_pipeline(
                 image_meta=image_meta,
                 shot_count=1 if wave or (rig and rig.get("interaction")) else shot_count,
             )
-        if wave:
+        if character:
+            for s in plan["shots"]:
+                s["use_input_image"] = False
+                s["visual_brief"] += ("。仅绘制独立的全画幅图解和主题背景，人物与字幕在本地另行合成。"
+                                      "禁止绘制讲解员或人脸、嘴型、字幕，不预留人物空位。图解居中，关键文字至少 40px。")
+        elif wave:
             if len(plan["shots"]) != 1:
                 raise ValueError("原地挥手需要一个连续镜头")
             plan["standing_wave"] = True
@@ -853,6 +865,11 @@ def run_pipeline(
         plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # Stage 2: Audio-First synthesis & real word anchor alignment
+    if character:
+        ids = [s.get("id") for s in plan["shots"]]
+        if (any(not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sid) for sid in ids)
+                or len(ids) != len(set(ids))):
+            raise ValueError("讲解员分镜编号无效或重复，请新建任务")
     total_planned_shots = len(plan["shots"])
     if rig and rig.get("interaction") and total_planned_shots != 1:
         raise ValueError("动物接触动作需要一个连续镜头，请重新规划单镜分镜")
@@ -878,15 +895,17 @@ def run_pipeline(
             )
             wav_path = audio_dir / f"{shot['id']}.wav"
             effective_voice = resolve_minimax_voice(topic, voice) if tts_engine == "minimax" else voice
-            audio_info = synthesize_shot_audio(
-                shot["narration"],
-                wav_path,
-                engine=tts_engine,
-                voice=effective_voice,
-            )
+            if character:
+                effective_voice = effective_voice or (tts.EDGE_DEFAULT_VOICE if tts_engine == "edge"
+                                                      else tts.MINIMAX_DEFAULT_VOICE)
+                audio_info = presenter.speech_cache(wav_path, shot["narration"], tts_engine, effective_voice,
+                                                    resume, synthesize_shot_audio)
+            else:
+                audio_info = synthesize_shot_audio(shot["narration"], wav_path, engine=tts_engine,
+                                                   voice=effective_voice)
             anchors = resolve_word_anchors(shot["anchor_words"], audio_info["words"], audio_info["duration"])
             audio_info["anchors"] = anchors
-            audio_info["speech_drive"] = compute_speech_drive(
+            audio_info["speech_drive"] = [] if character else compute_speech_drive(
                 wav_path, audio_info["words"], audio_info["duration"], fps=fps
             )
             audio_info["shot_id"] = shot["id"]
@@ -956,6 +975,9 @@ def run_pipeline(
         _report(pct, msg)
 
     mark_stage("shared")
+    if character:
+        fingerprint = llm.sha256_text(json.dumps([fps, character, plan, shot_audio_records,
+                                                 sha256_bytes(master_wav.read_bytes())], sort_keys=True))
     _report(45, f"阶段 3/4 · 并发生成镜头动画代码 (0/{total_shots} 完成)")
     with ThreadPoolExecutor(max_workers=min(max_workers, total_shots)) as pool:
         future_map = {}
@@ -965,6 +987,10 @@ def run_pipeline(
             cursor_s += audio_info["duration"]
             allow_l3 = bool(run_l3 and (not (shot.get("use_input_image") or layout) or public_vision))
             sid_cur = shot["id"]
+            reuse_shot = resume
+            if character and resume:
+                marker = shots_dir / f"{sid_cur}.clock"
+                reuse_shot = marker.is_file() and marker.read_text() == fingerprint
             fut = pool.submit(
                 copy_context().run, _generate_and_heal_shot,
                 plan=plan,
@@ -985,7 +1011,7 @@ def run_pipeline(
                 max_repairs=max_repairs,
                 run_l2=run_l2,
                 run_l3=allow_l3,
-                resume=resume,
+                resume=reuse_shot,
                 on_shot_state=lambda st, _sid=sid_cur: _update_shot_progress(_sid, st),
             )
             future_map[fut] = shot["id"]
@@ -993,6 +1019,8 @@ def run_pipeline(
         for fut in as_completed(future_map):
             res = fut.result()
             shot_results_map[res["shot_id"]] = res
+            if character:
+                (shots_dir / (res["shot_id"] + ".clock")).write_text(fingerprint)
 
     mark_stage("shots")
     # Assemble timeline manifest for Stage 4 renderer
@@ -1021,6 +1049,7 @@ def run_pipeline(
                 "id": sid,
                 "title": shot.get("title", ""),
                 "narration": shot["narration"],
+                "voice": audio_info["voice"], "tts": tts_engine,
                 "start_s": audio_info["start_s"],
                 "duration": audio_info["duration"],
                 "anchors": audio_info["anchors"],
@@ -1094,6 +1123,9 @@ def run_pipeline(
         "assets": assets_full,
         "shots": timeline_shots,
     }
+    if character:
+        _report(76, "阶段 3/4 · 按实际配音驱动 SVG 五官和表情")
+        presenter.animate(character, timeline)
     timeline_path = work_dir / "timeline.json"
     timeline_path.write_text(json.dumps(timeline, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -1163,13 +1195,14 @@ def edit_existing_run(
     shot_notes: dict[str, str],
     out_mp4: Path,
     *,
+    change: dict[str, Any] | None = None,
     max_repairs: int = 2,
     run_l2: bool = True,
     run_l3: bool = False,
     public_vision: bool = False,
     progress_cb: Callable[[int, str], None] | None = None,
 ) -> dict[str, Any]:
-    """Selectively revise 1+ shots from a previous run without re-running TTS or untouched shots."""
+    """Revise selected visuals or one dialogue track and compose a new film."""
     def _report(pct: int, stage: str) -> None:
         if progress_cb is not None:
             try:
@@ -1183,17 +1216,17 @@ def edit_existing_run(
     src_plan_path = src_dir / "storyboard.json"
     if not src_timeline_path.is_file() or not src_plan_path.is_file():
         raise FileNotFoundError(f"Source run missing timeline.json or storyboard.json: {src_dir}")
-    if not shot_notes:
-        raise ValueError("At least one shot fix note must be provided.")
+    if bool(change) == bool(shot_notes) or src_dir == Path(out_mp4).resolve().parent:
+        raise ValueError("请单独编辑画面或文字，并保存到新版本")
 
     timeline = json.loads(src_timeline_path.read_text(encoding="utf-8"))
     plan = json.loads(src_plan_path.read_text(encoding="utf-8"))
+    shot_revision.check_shots(timeline, [change["shot_id"]] if change else shot_notes)
     plan_by_id = {s["id"]: s for s in plan["shots"]}
     tl_by_id = {s["id"]: s for s in timeline["shots"]}
 
-    unknown = [sid for sid in shot_notes if sid not in tl_by_id]
-    if unknown:
-        raise ValueError(f"Unknown shot_id(s) for edit: {unknown}. Available: {list(tl_by_id)}")
+    if list(tl_by_id) != list(plan_by_id):
+        raise ValueError("分镜与时间轴不对应")
 
     out_mp4 = Path(out_mp4).expanduser().resolve()
     work_dir = out_mp4.parent
@@ -1201,26 +1234,34 @@ def edit_existing_run(
     shots_dir = work_dir / "shots"
     shots_dir.mkdir(exist_ok=True)
 
-    # Copy shared_base and untouched shots into work_dir if writing to a new directory
+    if "presenter" in timeline or (src_dir / "presenter.json").is_file():
+        presenter.retain_for_edit(src_dir, work_dir, timeline, plan)
+    else:
+        shot_revision.copy_master(src_dir, work_dir, timeline)
+
+    # Keep every revision independently editable without changing the source shots.
     shared_base_code: str | None = None
     shared_base_dst: Path | None = None
     if timeline.get("shared_base_path"):
-        sb_src = Path(timeline["shared_base_path"])
-        if sb_src.is_file():
-            shared_base_code = sb_src.read_text(encoding="utf-8")
-            shared_base_dst = shots_dir / "shared_base.js"
-            if sb_src.resolve() != shared_base_dst.resolve():
-                shutil.copy2(sb_src, shared_base_dst)
+        sb_src = src_dir / "shots/shared_base.js"
+        if not sb_src.is_file() or sb_src.resolve() != sb_src:
+            raise ValueError("缺少原片共享场景")
+        shared_base_code = sb_src.read_text(encoding="utf-8")
+        shared_base_dst = shots_dir / "shared_base.js"
+        shutil.copy2(sb_src, shared_base_dst)
 
     for s in timeline["shots"]:
-        src_code = Path(s["code_path"])
+        src_code = src_dir / "shots" / (s["id"] + ".js")
+        if not src_code.is_file() or src_code.resolve() != src_code:
+            raise ValueError("缺少镜头画面代码")
         dst_code = shots_dir / f"{s['id']}.js"
-        if src_code.resolve() != dst_code.resolve():
-            shutil.copy2(src_code, dst_code)
+        shutil.copy2(src_code, dst_code)
         s["code_path"] = str(dst_code)
 
-    if src_plan_path.resolve() != (work_dir / "storyboard.json").resolve():
-        shutil.copy2(src_plan_path, work_dir / "storyboard.json")
+    if change:
+        _report(22, "更新字幕" if change["edit_kind"] == "caption" else "合成本镜配音并对齐时间轴")
+        shot_revision.revise(timeline, plan, change, work_dir)
+    (work_dir / "storyboard.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
 
     all_llm_calls: list[dict[str, Any]] = []
     qa_summary: list[dict[str, Any]] = []
@@ -1250,7 +1291,8 @@ def edit_existing_run(
         edited_code, edit_meta = edit_shot_code(
             shot_id=sid,
             previous_code=prev_code,
-            edit_note=note,
+            edit_note=note + ("；只调整图解和背景，不绘制讲解员、嘴型或字幕，保留原旁白和时序。"
+                              if "presenter" in timeline else ""),
             narration=s_tl["narration"],
             duration=s_tl["duration"],
             anchors=s_tl["anchors"],
@@ -1278,19 +1320,20 @@ def edit_existing_run(
             ),
         )
 
-    with ThreadPoolExecutor(max_workers=min(4, len(shot_notes))) as pool:
-        futs = {pool.submit(_edit_one, sid, note): sid for sid, note in shot_notes.items()}
-        for fut in as_completed(futs):
-            res = fut.result()
-            all_llm_calls.extend(res["llm_calls"])
-            qa_summary.append(
-                {
-                    "shot_id": res["shot_id"],
-                    "qa_passed": res["qa_passed"],
-                    "repairs_used": res["repairs_used"],
-                    "history": res["qa_history"],
-                }
-            )
+    if shot_notes:
+        with ThreadPoolExecutor(max_workers=min(4, len(shot_notes))) as pool:
+            futs = {pool.submit(_edit_one, sid, note): sid for sid, note in shot_notes.items()}
+            for fut in as_completed(futs):
+                res = fut.result()
+                all_llm_calls.extend(res["llm_calls"])
+                qa_summary.append(
+                    {
+                        "shot_id": res["shot_id"],
+                        "qa_passed": res["qa_passed"],
+                        "repairs_used": res["repairs_used"],
+                        "history": res["qa_history"],
+                    }
+                )
 
     timeline["out_mp4"] = str(out_mp4)
     timeline["shared_base_path"] = str(shared_base_dst) if shared_base_dst else None
@@ -1315,11 +1358,14 @@ def edit_existing_run(
         raise RuntimeError(f"Edited MP4 missing or empty: {out_mp4}")
 
     mp4_sha = sha256_bytes(out_mp4.read_bytes())
+    source_ev = json.loads((src_dir / "evidence.json").read_text(encoding="utf-8"))
     evidence = {
         "mode": "edit",
+        "image_mode": "q_presenter" if "presenter" in timeline else source_ev.get("image_mode", "none"),
+        "tts_engine": source_ev.get("tts_engine"), "voice": source_ev.get("voice"),
         "source_dir": str(src_dir),
-        "edited_shots": shot_notes,
-        "model": MODEL_ID,
+        "edited_shots": {change["shot_id"]: change["edit_kind"]} if change else shot_notes,
+        "model": None if change else MODEL_ID,
         "topic": timeline.get("topic", ""),
         "fps": timeline.get("fps", 24),
         "width": timeline.get("width", WIDTH),

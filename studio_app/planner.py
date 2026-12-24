@@ -60,6 +60,10 @@ def plan_storyboard(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Ask the selected director to plan a coherent multi-shot storyboard + visual bible + shared rig."""
     user_lines = [f"主题：{topic}"]
+    if image_mode == "q_presenter":
+        user_lines.append("本机将单独合成同一位讲解员、语音口型和字幕。所有分镜只规划配合解说的图解动画和主题背景。"
+                          "不要画讲解员、头像、嘴、字幕或人物占位框，不要给人物留空。use_input_image 一律为 false。"
+                          "为每镜提供聚焦同一科普主题的可见运动和清晰的大号标注。")
     if shot_count is not None:
         user_lines.append(f"请规划恰好 {shot_count} 个分镜。")
     kind = (image_meta or {}).get("subject_kind")

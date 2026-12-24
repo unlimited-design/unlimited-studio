@@ -30,7 +30,7 @@ Qwen3-VL 仅用于 SVG 动效的本地图层识别与动效编排。模型通过
 
 ## 常规生成的组合与授权
 
-常规生成的 `provider` 可选 `openrouter`（默认，GPT-6.3 Astra）或 `deepseek`（直连 [DeepSeek 官方 API](https://api-docs.deepseek.com/zh-cn/)，模型 ID 为 `deepseek-flash`）。所选编导负责分镜、识图、镜头代码和自动返修。打开 L3 时，DeepSeek 编导直接调用官方视觉接口，GPT 编导通过 OpenRouter 调用 DeepSeek 审片。单镜手动精修仍需另行授权 OpenRouter。
+常规生成的 `provider` 可选 `openrouter`（默认，GPT-6.3 Astra）或 `deepseek`（直连 [DeepSeek 官方 API](https://api-docs.deepseek.com/zh-cn/)，模型 ID 为 `deepseek-flash`）。所选编导负责分镜、识图、镜头代码和自动返修。打开 L3 时，DeepSeek 编导直接调用官方视觉接口，GPT 编导通过 OpenRouter 调用 DeepSeek 审片。单镜画面精修仍需另行授权 OpenRouter。
 
 DeepSeek 与 GPT 的授权分开。使用 DeepSeek、原图运镜和 Edge-TTS只需 `DEEPSEEK_API_KEY`。Seedream 插画另需 OpenRouter 密钥，千帆转 SVG 另需千帆密钥。带图流程可选「保留原图」并使用 4 个分镜来依次展示照片、细节、像素和清晰度对比。
 
@@ -47,13 +47,22 @@ DeepSeek 与 GPT 的授权分开。使用 DeepSeek、原图运镜和 Edge-TTS只
 | `illustrate_svg` | 增加千帆授权，把去背后的插画转为 SVG。 |
 | `stylized_rig` | 多关节矢量角色。所选编导根据主体特征生成角色和动作代码。 |
 
-不带图时选择 `auto` 或 `original`。带图时的原图运镜、自动步态采用云端结构化分镜和本机合成，支持 1 到 6 镜、12 到 30 fps，暂不提供云端代码返修与单镜精修。云端代码流程可选择 L3 审片，另需确认发送符合条件的渲染抽帧。其他入口的服务选择保持不变。
+不带图时选择 `auto` 或 `original`。带图时的原图运镜、自动步态采用云端结构化分镜和本机合成，支持 1 到 6 镜、12 到 30 fps，支持单镜修改配音和字幕，不提供画面代码精修。云端代码流程可选择 L3 审片，另需确认发送符合条件的渲染抽帧。其他入口的服务选择保持不变。
 
 ### 工作台接口
 
 1. 发送 `POST /api/generate/preflight`，提供 `topic`、`provider`、`image_mode`、`tts`、`has_image` 和 `l3_audit`。此步无需发送图片。返回 `services` 和 `errors`。预检检查本地工具与所需环境变量的存在和格式，不会联网试用密钥。账号权限、配额和密钥有效性以服务实际回包为准。
 2. 有错误时先按提示修复。有云端服务时，逐项展示名称和数据范围，取得当次授权后再提交。`POST /api/generate` 使用相同参数，带图时附加 `image_name` 和 `image_b64`。仅在完成授权后设置 `cloud_consent=true` 并将获准的服务 ID 放入 `approved_services`。后端按实际图片和选择重新检查，缺项会在创建任务前停止。
-3. 续跑时用 `{"resume_id":"任务编号"}` 预检，重新取得本次许可，再向 `POST /api/jobs/resume` 发送 `id` 和授权字段。服务端沿用原任务的模型、策略、配音和帧率。旧版云端任务记录为 `tts=system` 时，预检列出 Edge-TTS，只有本次授权通过才会改用它，取消授权不修改记录。新任务不再接受 `system`。旧版本地编导任务可查看已有成片，不能续跑或改用云端继续原任务。如需重新生成，请选择当前支持的模型新建任务。单镜精修用 `{"edit":true}` 预检，并将新的授权交给 `/api/edit`。
+3. 续跑时用 `{"resume_id":"任务编号"}` 预检，重新取得本次许可，再向 `POST /api/jobs/resume` 发送 `id` 和授权字段。服务端沿用原任务的模型、策略、配音和帧率。旧版云端任务记录为 `tts=system` 时，预检列出 Edge-TTS，只有本次授权通过才会改用它，取消授权不修改记录。新任务不再接受 `system`。旧版本地编导任务可查看已有成片，不能续跑或改用云端继续原任务。如需重新生成，请选择当前支持的模型新建任务。
+4. 作品库从 `GET /api/runs` 读取分镜、`edit_modes` 及可选音色 `voices`。向 `POST /api/generate/preflight` 提交 `edit=true`、`edit_kind`、`run_dir`、`shot_id` 及下表字段。通过预检后，将相同请求和本次授权提交至 `POST /api/edit`。使用返回的任务编号查询 `GET /api/jobs?ids=<任务编号>`。
+
+| edit_kind | 参数 | 发送范围 |
+| --- | --- | --- |
+| `caption` | `text`，允许清空 | 本机替换字幕，不请求配音或模型 |
+| `speech` | `text`、`tts`、`voice` | 仅向所选语音服务发送本镜台词及语音参数 |
+| `visual`（默认） | `note` | OpenRouter 接收原有分镜、镜头代码和修改意见。单独开启 L3 时还需审片授权 |
+
+新版本写入独立任务目录。修改配音会根据新语音重算本镜时长、词时间、字幕和后续镜头的起点。仅改字幕时按文字长度在原有语音区间内分配显示时间。每次输出重新渲染和编码整片。
 
 任务位于 `~/.unlimited-studio/generation/studio_jobs/<任务编号>/`。结构化路径的 `local-plan.json` 记录分镜、素材和推理回执，续跑可复用相同请求的分镜。`timeline.json` 记录时间，`evidence.json` 记录模型、实际配音和成片摘要。请勿公开任务目录。
 
@@ -65,6 +74,24 @@ DeepSeek 与 GPT 的授权分开。使用 DeepSeek、原图运镜和 Edge-TTS只
 
 确认后才向 `POST /api/creative` 或 `POST /api/paper-portrait/start` 发送图片，使用 `provider="OpenRouter"` 和 `cloud_consent=true`。服务端再次校验模型、授权和密钥，失败时不会创建任务或启动人像预览。已确认的人像可在本机合成剪纸动画，无需再次识图。
 
+### 常规生成的 Q 版讲解员
+
+策略 `q_presenter` 需要支持 `portrait_timeline_drive` 的配套 Motion。用「常规生成」选择此策略，上传单人正面照，单独授权 OpenRouter 识图。已有图片时点「授权绘制 Q 版讲解员」。造型由本机 SVG 图元绘制。每次重绘重新申请识图授权。确认前可修改造型要求。预览令牌一小时后过期。主动保存的角色只把造型参数和画稿校验值存入当前浏览器，复用时重新预览和确认，无需再次识图。清除原图草稿和移除角色存档是两个独立操作。
+
+编导和配音在提交视频时另行确认。默认编导使用 OpenRouter，另可选 DeepSeek。Edge-TTS 晓伊只发送旁白和语音参数，MiniMax 需另配密钥。原图和角色造型不随编导、配音或精修请求上传。可选视觉审片检查独立图解。已确认的角色参数保存在本机任务目录，用于续跑和精修。
+
+默认全程出镜，可选首尾或仅首镜。人物、图解和字幕独立合成。配音决定时长，支持 24、30 fps 等工作台帧率。Motion 使用词时间戳、音量和频谱估计嘴唇开合与圆唇程度，停顿时闭嘴。该方法不识别具体音素。关闭自然表情仍能保留口型同步。
+
+续跑需要重新确认服务，检查音频、旁白、时间戳及角色校验值。在作品库中改台词会保留已确认角色，更新声音、字幕和口型。精修画面则沿用原旁白。
+
+### Q 版人像配音
+
+确认画稿后，填写「角色台词」，选择 Edge-TTS 晓伊或 MiniMax 甜美女声。台词留空时仍生成无声短片，不调用语音服务。三个场景和三个动作都支持配音。画面为 12 秒、1280 × 720、30 fps，开场预留 2 秒给纸门展开。建议 30 字以内，最多 60 字。合成后若超出时长，会提示缩短台词，保留已确认的画稿供重试。
+
+1. 向 `POST /api/paper-portrait/preflight` 发送 `{"tts":"edge"}` 或 `{"tts":"minimax"}`。检查配套 Motion 是否提供 `portrait_speech_drive`，以及所需服务配置。授权识图与授权配音相互独立。
+2. 向 `POST /api/paper-portrait/film` 提交 `token`、`sha`、`scene`、`motion` 和 `share=true`。有声版还需要 `dialogue`、`tts`、`cloud_consent=true` 和只包含所选配音服务的 `approved_services` 数组。无声版可以省略这些附加字段。更换台词或音色可复用同一份有效画稿。
+3. 在线配音只接收台词及语音参数。Motion 在本机根据词时间戳和音频特征计算逐帧口型，Studio 改变原有 SVG 轮廓，合成 AAC 音轨。原图和台词文本不进入任务记录或成片报告。作品库中的视频包含可听见的台词，分享前请检查内容。
+
 ## 云端服务与骨骼识别
 
 如根目录没有 `.env`，复制 `.env.example` 为 `.env`。按页面提示填写缺少的项目，每行一项，然后重启工作台并刷新页面。已设置的进程环境变量优先。不要把密钥放进工作台表单、命令行参数、样例或任务描述中。
@@ -75,7 +102,7 @@ DeepSeek 与 GPT 的授权分开。使用 DeepSeek、原图运镜和 Edge-TTS只
 | OpenRouter 编导、识图和生图 | `OPENROUTER_API_KEY` | 文本编排使用 `openai/gpt-6.3-astra`，指定的视觉审查使用 `deepseek/deepseek-v4.1-flash`，Seedream 图片使用 `bytedance-seed/seedream-4.5` |
 | API 自动绑定 | `OPENAI_API_KEY` 或 `OPENROUTER_API_KEY` | 前者请求 `gpt-5-mini-2025-08-07`，后者请求 `openai/gpt-5-mini`，实际模型以服务回执校验 |
 | 云端转 SVG | `QIANFAN_API_KEY` | 千帆 unlimited-svg |
-| 语音 | `MINIMAX_API_KEY`、`MINIMAX_REGION` | 生成页与剪辑台共用地区。留空或 `cn` 使用 `api.minimax.cn`，`intl` 使用 `api.minimax.io`。其他值阻止 MiniMax 请求。Edge TTS 也需要网络 |
+| 语音 | `MINIMAX_API_KEY`、`MINIMAX_REGION` | 生成和重配音共用地区。留空或 `cn` 使用 `api.minimax.cn`，`intl` 使用 `api.minimax.io`。其他值阻止 MiniMax 请求。Edge TTS 也需要网络 |
 
 密钥存在只代表配置已读取。模型访问权限、响应格式和费用由服务商决定。未授权公开的图片只在本地处理。如需使用云端识图或抽帧审查，须事先确认授权和图片的公开范围。
 
@@ -161,6 +188,6 @@ API 参数 `engine` 可选 `mlx-q8`、`qianfan`、`gpt-6.3`。`recognizer` 可�
 
 ## 两仓路径与旧数据
 
-Qwen 的默认缓存相对 Studio 根目录，MLX Q8 的默认缓存相对 Motion 根目录。若设置自定义位置，建议使用绝对路径，安装时向引擎进程导出同一个 `UNLIMITED_SVG_Q8_DIR`。工作台仅从 Studio 的 `.env` 和本机环境读取服务配置。工程配音可单独配置 `MINIMAX_VOICES_JSON`，JSON 在配置文件中使用单引号包裹。不要把密钥写入源码。
+Qwen 的默认缓存相对 Studio 根目录，MLX Q8 的默认缓存相对 Motion 根目录。若设置自定义位置，建议使用绝对路径，安装时向引擎进程导出同一个 `UNLIMITED_SVG_Q8_DIR`。工作台仅从 Studio 的 `.env` 和本机环境读取服务配置。不要把密钥写入源码。
 
 旧工作台的 `runs/open_motion/` 不会自动迁入。需要旧成片时，请先停止服务，备份后将该目录的副本放入全新的 `$UNLIMITED_STUDIO_HOME/generation/`，保留其下的 `studio_jobs/` 和成片证据目录。切勿用副本覆盖已有工程。旧媒体 URL 在加载队列时转换。历史任务中包含的绝对路径和第三方配置可能失效，续跑前请重新核对。

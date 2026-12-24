@@ -8,9 +8,19 @@ from .llm import DEEPSEEK, route_for
 from .cloud_config import configuration_errors
 from .tts import DEFAULT_TTS, TTS_ENGINES
 
-STRATEGIES = {"auto", "original", "auto_stride", "diagram", "cutout", "stylized_rig",
+STRATEGIES = {"auto", "original", "auto_stride", "diagram", "cutout", "stylized_rig", "q_presenter",
               "illustrate", "illustrate_svg", "unlimited_svg", "photo_multi_object",
               "storybook_layered", "layered_rig"}
+
+
+def voice_service(engine, *, content="旁白文本"):
+    if engine == "edge":
+        return dict(id=engine, name="Microsoft Edge-TTS · 在线配音", key=None, image=False,
+                    data=f"仅发送{content}及语音参数，无需 API Key")
+    if engine == "minimax":
+        return dict(id=engine, name="MiniMax · 语音合成", key="MINIMAX_API_KEY", image=False,
+                    data=f"仅发送{content}及语音参数")
+    raise ValueError("未知配音引擎，请选择 Edge-TTS 或 MiniMax")
 
 
 @dataclass(frozen=True)
@@ -32,7 +42,9 @@ class Choices:
             raise ValueError("未知配音引擎，请选择 Edge-TTS 或 MiniMax")
         if not isinstance(mode, str) or mode not in STRATEGIES:
             raise ValueError("未知带图策略")
-        if not has_image and mode not in ("auto", "original"):
+        if mode == "q_presenter" and (has_image or data.get("image_b64")):
+            raise ValueError("讲解员任务只使用已确认的 SVG 角色，请勿再次上传图片")
+        if not has_image and mode not in ("auto", "original", "q_presenter"):
             raise ValueError("示意图分层需要一张平面示意图" if mode == "diagram" else "所选带图策略需要参考图片")
         topic = str(data.get("topic") or "")
         if has_image and mode in ("auto", "cutout") and str(data.get("shots")).strip() == "1" and "像素格" in topic:
@@ -56,6 +68,10 @@ class Choices:
 
     @classmethod
     def for_edit(cls, body):
+        from .shot_revision import validate
+        kind = validate(body)
+        if kind != "visual":
+            return cls("openrouter", kind, body["tts"] if kind == "speech" else "", False, False, "")
         return cls("openrouter", "edit", "", False, bool(body.get("l3_audit")), "")
 
     def services(self):
@@ -67,10 +83,16 @@ class Choices:
         route = route_for(self.provider)
         prefix = "deepseek-" if route == DEEPSEEK else ""
         mode = self.image_mode
+        if mode == "caption":
+            return []
+        if mode == "speech":
+            return [voice_service(self.tts, content="本镜台词")]
         if mode == "edit":
             add("edit", "OpenRouter · 单镜精修", "原有分镜、镜头代码和精修意见")
         else:
             desc = "主题、分镜和镜头描述"
+            if mode == "q_presenter":
+                desc += "，不发送原图和讲解员画稿"
             if self.has_image:
                 desc += "、色块和布局摘要" if mode == "diagram" else "、素材特征或矢量信息"
             name = "DeepSeek 官方 · Flash 编导" if route == DEEPSEEK else "OpenRouter · GPT 编导"
@@ -88,10 +110,8 @@ class Choices:
             if mode in ("illustrate_svg", "unlimited_svg"):
                 add("vector", "千帆 · Unlimited-SVG", "去背后的插画" if mode == "illustrate_svg" else "参考图片",
                     "QIANFAN_API_KEY", True)
-        if self.tts == "minimax":
-            add("minimax", "MiniMax · 语音合成", "仅发送旁白文本及语音参数", "MINIMAX_API_KEY")
-        if self.tts == "edge":
-            add("edge", "Microsoft Edge-TTS · 在线配音", "仅发送旁白文本及语音参数，无需 API Key", None)
+        if self.tts:
+            entries.append(voice_service(self.tts))
         if self.audit:
             name = "DeepSeek 官方 · 视觉审片" if route == DEEPSEEK else "OpenRouter · DeepSeek 视觉审片"
             add(prefix + "audit", name, "符合审片条件的渲染抽帧和镜头说明", route.key, image=True)
@@ -100,6 +120,10 @@ class Choices:
     def preflight(self):
         services = self.services()
         errors = configuration_errors(s["key"] for s in services)
+        if self.image_mode == "q_presenter":
+            from motion import speaker_rig
+            if not hasattr(speaker_rig, "portrait_timeline_drive"):
+                errors.append("请更新配套的 Motion 引擎并重启工作台，再使用 Q 版讲解员。")
         return {"services": services, "errors": errors}
 
     def authorize(self, body):

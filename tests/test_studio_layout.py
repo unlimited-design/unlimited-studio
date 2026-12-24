@@ -70,8 +70,10 @@ class LayoutTests(unittest.TestCase):
                              "examples/sweet-dreams/dialogue/round-3.json"):
                     self.assertIn("unlimited-motion/" + name, names)
                 for name in (".env.example", "studio.py", "studio_app/static/index.html",
-                             "studio_app/static/theme.css", "web/index.html", "web/style.css", "web/app.js"):
+                             "studio_app/static/theme.css", "studio_app/static/library.js", "studio_app/shot_revision.py"):
                     self.assertIn("unlimited-studio/" + name, names)
+                self.assertFalse(any(name.startswith("unlimited-studio/web/") for name in names))
+                self.assertNotIn("unlimited-studio/studio_app/bridge.py", names)
                 for name in names:
                     self.assertFalse({".env", ".models", "runs", "project", "tests", ".verify"} & set(Path(name).parts))
                 for base, prefix, paths in [
