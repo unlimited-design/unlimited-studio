@@ -225,7 +225,9 @@ async function main() {
     '-pix_fmt', 'yuv420p',
     '-c:a', 'aac',
     '-b:a', '192k',
-    '-shortest',
+    // Both inputs are finite. The master WAV defines the clock, but its
+    // duration may fall just short of the last rounded frame boundary.
+    // -shortest would then drop the final picture (or trim the last syllable).
     '-movflags', '+faststart',
     timeline.out_mp4,
   ];

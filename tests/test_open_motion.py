@@ -210,7 +210,9 @@ function renderShot(t, ctx) {
             shot_js.write_text(GOOD_SHOT_JS, encoding="utf-8")
 
             wav = root / "master.wav"
-            t = np.linspace(0, 1.0, SAMPLE_RATE, endpoint=False)
+            # 23.76 frames should produce 24 pictures and the entire audio.
+            duration = 0.99
+            t = np.arange(round(duration * SAMPLE_RATE)) / SAMPLE_RATE
             _write_wav(wav, 0.25 * np.sin(2 * np.pi * 440.0 * t), SAMPLE_RATE)
 
             out_mp4 = root / "film.mp4"
@@ -223,7 +225,7 @@ function renderShot(t, ctx) {
                 "fps": 24,
                 "safeArea": SAFE_AREA,
                 "theme": DEFAULT_CTX["theme"],
-                "total_duration": 1.0,
+                "total_duration": duration,
                 "master_wav": str(wav),
                 "out_mp4": str(out_mp4),
                 "assets": {},
@@ -233,7 +235,7 @@ function renderShot(t, ctx) {
                         "title": "外电路电子流",
                         "narration": "电子从锌极流向铜极。",
                         "start_s": 0.0,
-                        "duration": 1.0,
+                        "duration": duration,
                         "anchors": DEFAULT_CTX["anchors"],
                         "cues": [{"text": "电子从锌极流向铜极。", "start": 0.1, "end": 0.9}],
                         "code_path": str(shot_js),
@@ -255,7 +257,7 @@ function renderShot(t, ctx) {
                     "-v",
                     "error",
                     "-show_entries",
-                    "stream=codec_type,width,height,r_frame_rate",
+                    "stream=codec_type,width,height,r_frame_rate,nb_frames,duration",
                     "-of",
                     "json",
                     str(out_mp4),
@@ -270,7 +272,8 @@ function renderShot(t, ctx) {
             self.assertEqual(v["width"], 1280)
             self.assertEqual(v["height"], 720)
             self.assertEqual(v["r_frame_rate"], "24/1")
-            self.assertIsNotNone(a)
+            self.assertEqual(int(v["nb_frames"]), res["totalFrames"])
+            self.assertAlmostEqual(float(a["duration"]), duration, delta=0.001)
 
     def test_speech_activity_and_words(self):
         code = """

@@ -17,12 +17,25 @@ from studio_app.layered_rig import (
     validate_layered_human,
     validate_layered_quadruped,
 )
-from studio_app.scene_vision import scene_route_mode
+from studio_app.scene_vision import extract_visual_brief, scene_route_mode
 
 
 class SceneRoutingTests(unittest.TestCase):
     def setUp(self):
         self.dummy = Path("dummy.png")
+
+    def test_cropped_bows_excluded_before_ranking_only_when_requested(self):
+        for topic, dim in (("船头完整入画的两艘木船先后驶离", 1536), ("最下沿的木船先出发", 768)):
+            brief = {"objects": [{"id": "one"}, {"id": "two"}]}
+            with (
+                self.subTest(topic=topic),
+                patch("studio_app.scene_vision.encode_image_data_uri", return_value=("img", 40, 30)) as encode,
+                patch("studio_app.scene_vision.chat_json", return_value=(brief, {})) as chat,
+            ):
+                extract_visual_brief(self.dummy, topic, "photo_multi_object")
+                encode.assert_called_once_with(self.dummy, max_dim=dim)
+                system = chat.call_args.kwargs["messages"][0]["content"]
+                self.assertEqual("逐个检查船头再排序" in system, dim == 1536)
 
     def test_photo_multi_object_routes(self):
         obj05 = "用照片里的湖面和码头做一段动画。左下方船排里，选船头完整入画且最靠下的两艘敞篷木船：更靠画面下沿的一艘先向右驶出，拉开距离后另一艘再跟上。其他木船不离开停泊位置，保持原镜头。"
@@ -149,6 +162,22 @@ class LayeredRigValidationTests(unittest.TestCase):
                 build_layered_rig(Path("animal.jpg"), Path(tmp), "长颈鹿走路", kind="animal")
             self.assertEqual(draw.call_count, 2)
             self.assertFalse((Path(tmp) / "layered_rig.json").exists())
+
+    def test_malformed_svg_retries_before_caching_leap_art(self):
+        invalid = self._quadruped_sample()
+        invalid["layers"]["body"] = "<g><path></g>"
+        valid = self._quadruped_sample()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("studio_app.layered_rig.encode_image_data_uri", return_value=("img", 40, 30)),
+            patch("studio_app.layered_rig.chat_json", side_effect=[(invalid, {}), (valid, {})]) as draw,
+        ):
+            actor, _ = build_layered_rig(Path("tiger.jpg"), Path(tmp), "白虎跳过圆木",
+                                         kind="animal", interaction="leap")
+            self.assertEqual(draw.call_count, 2)
+            self.assertIn("Malformed SVG fragment", draw.call_args.kwargs["messages"][-1]["content"])
+            self.assertEqual(actor["layers"]["body"], valid["layers"]["body"])
+            self.assertEqual(json.loads((Path(tmp) / "layered_rig.json").read_text()), actor)
 
     def test_leap_requests_only_art_used_by_renderer(self):
         sample = self._quadruped_sample()
