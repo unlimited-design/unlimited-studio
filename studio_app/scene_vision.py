@@ -207,8 +207,16 @@ def extract_visual_brief(
     """Call the selected director with the authorized input image to extract a structured visual brief."""
     if mode not in ("photo_multi_object", "storybook_layered"):
         raise ValueError(f"Unsupported visual brief mode: {mode}")
-    data_uri, w, h = encode_image_data_uri(image_path)
+    full_bow = mode == "photo_multi_object" and re.search(r"船头.{0,4}完整(?:入画|可见|露出)", topic)
+    data_uri, w, h = encode_image_data_uri(image_path, max_dim=1536 if full_bow else 768)
     system = _PHOTO_MULTI_SYSTEM if mode == "photo_multi_object" else _STORYBOOK_SYSTEM
+    if full_bow:
+        system += (
+            "\n先逐个检查船头再排序。船尖在画内不足以说明船头完整，必须能沿尖端同时追踪上舷和下侧船壳的完整轮廓。"
+            "若画幅下边穿过船头的下侧，或只露船尖和一段船舷，将这艘船单列为 fixed 并描述裁切位置，不可补全后选用。"
+            "船尾在画外不影响资格。紧邻或局部遮挡的船头分开辨认，不要合并。"
+            "在 appearance 写明各候选船尖坐标和辨认依据，在符合完整要求的船头中按尖端纵坐标排序选择。"
+        )
     user_text = (
         f"动画任务：{topic}\n"
         f"原图尺寸（缩放后）：{w}×{h}（宽高比 {round(w / max(h, 1), 4)}）。\n"

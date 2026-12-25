@@ -32,6 +32,9 @@ class WaveTests(unittest.TestCase):
             rig = bind_wave(self.path, wave_request("人物站在公园" + side))
             self.assertEqual((rig["left"], rig["count"]), ("左" in side, n))
             self.assertTrue(rig["sy"] < rig["ey"] < rig["edge"][-1][1])
+            self.assertTrue(rig["ey"] < rig["wy"] < rig["edge"][-1][1])
+            self.assertAlmostEqual(rig["wx"], 10.5)
+            self.assertEqual(rig["wr"], 11)
         self.assertEqual(pipeline.resolve_image_mode("人物原地挥手"), "cutout")
         for topic in ("人站在原地别挥手", "人物边走边挥手", "原地双手挥手", "人背对镜头原地挥手"):
             self.assertIsNone(wave_request(topic))

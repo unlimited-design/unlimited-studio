@@ -135,6 +135,9 @@ _TIGER_RIG_SYSTEM = """根据参考图绘制面向右方的侧身白虎，忠实
 绑定姿态以地面中心为原点，向右为正 x，总高约 400。仍须给出肩髋锚点及前后腿骨长，
 对应髋点 y + 上段长度 + 下段长度 + pawBottom 约等于 0。颈根、髋点和尾根均相对地面中心。
 body 局部原点位于 (0, bodyY)，连续画完整肩胸、腹部、臀部和背部条纹，让肩髋锚点嵌入皮毛内。
+后髋与大腿上部共用连续的毛纹。以(hindHip.x, hindHip.y-bodyY)为臀心，半径约65，毛底自然偏暖白。
+臀心左右45以内，背部黑纹向下逐渐变细，最迟在臀心上方约45处收尖，留出下半部给引擎延续斜弧虎纹。
+不要在臀部另画圆盘、分割轮廓线、独立阴影或一整圈横纹。
 neck 从 neckBase 向右上伸至 headOffset，根部圆润覆盖肩部。head 以头颈连接处为原点。tail 从尾根向左下延伸，尾尖完整。
 使用单引号 XML 属性，只允许 g path ellipse circle rect polygon polyline line defs linearGradient radialGradient stop。
 禁止外链、脚本、图片、文字、样式表、动画以及外层 svg。坐标优先用整数，整个 JSON 尽量在 9000 字符以内。"""
@@ -171,7 +174,9 @@ def configure_animal(actor: dict[str, Any], interaction: str) -> str:
         return ("本镜只跳一次。每帧在 locomotion 内传 leap:{takeoff,land,landingDistance,clearance}，"
                 "分别是起跳秒、前爪落地秒、落地时的累计世界路程像素和跳高像素（约0.42个身高）。"
                 "landingDistance 用 distanceAt(land) 计算，落地后留足继续跑的路程，through:true 表示片尾仍跑。"
-                "floorY 始终用地面高度，不要另加腾空偏移。障碍物在起跳和落地中点，身后留足一个身高容纳尾巴。")
+                "floorY 始终用地面高度，不要另加腾空偏移。障碍物在起跳和落地中点，身后留足一个身高容纳尾巴。"
+                "给跳起时的耳尖预留顶部空间，地面约y=550，身高约285，满足 floorY-1.14*身高-clearance>=76。"
+                "腾空约1.0–1.3秒，空中保持前进，跃进路程约2.5个身高。圆木直径约0.18身高，落地继续小跑。")
     return ""
 
 def build_layered_rig(

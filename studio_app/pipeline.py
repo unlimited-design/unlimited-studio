@@ -405,12 +405,14 @@ def _generate_and_heal_shot(
 
 
 def _track_spec(plan, shot):
+    spec = {"roles": {}, "contacts": []}
     if plan.get("diagram"):
         spec = {"roles": shot["tracks"], "contacts": shot.get("contacts", [])}
         if plan["diagram"].get("interactions"):
-            spec["interactions"] = plan["diagram"]["interactions"]
-        return spec
-    return None
+            spec["interactions"] = list(plan["diagram"]["interactions"])
+    if plan.get("measured_event"):
+        spec.setdefault("interactions", []).append(plan["measured_event"])
+    return spec if plan.get("diagram") or spec.get("interactions") else None
 
 
 def _layered_image_meta(path: Path, kind: str) -> dict[str, Any]:

@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from .llm import chat_json
-from .diagram import interaction_checks, validate_tracks
+from .diagram import demonstration, interaction_checks, validate_tracks
 from .scene_vision import continuous_story
 
 PLANNER_SYSTEM = """你是顶尖的 2D 动态科普、治愈绘本与矢量动效总导演。
@@ -73,6 +74,45 @@ def plan_storyboard(
     continuous = shot_count in (None, 1) and continuous_story(
         topic, layered=storybook, text_only=not has_image
     )
+    turn_taking = (continuous and bool(re.search(r"轮流(?:放飞|操纵|握|拉|拿|牵|使用|传递)", topic))
+                   and not re.search(r"(?:不要|不许|不可|避免|禁止|别|不)轮流", topic))
+    demo = demonstration(topic) if (diagram or not has_image) and not continuous else None
+    single_chart = demo == "synthesis" and not has_image and shot_count in (None, 1)
+    strike = (demo == "vibration" and not has_image and shot_count in (None, 1)
+              and re.search(r"[槌锤].{0,12}[敲击碰]|敲.{0,6}音叉", topic)
+              and not re.search(r"(?:不|勿|不要|禁止).{0,4}[敲击]", topic))
+    branches = (diagram and shot_count in (None, 1) and "串联" in topic and "并联" in topic
+                and "灯" in topic and re.search(r"(?:断开|取下|拧下).{0,4}盏?灯", topic)
+                and not re.search(r"不(?:要|许|用)?.{0,3}(?:断开|取下|拧下|电流|箭头)|禁止|不要画", topic))
+    # A small object passed after picking it up needs a close, reachable
+    # meeting point. Exclude deliveries by mail and shared control of a prop.
+    gift = (continuous and not turn_taking
+            and re.search(r"(?:摘下|摘了|取出|剥出|掰开).{0,50}(?:送给|递给|交给)", topic)
+            and not re.search(r"邮|投递|快递|不(?:要|许)?(?:送给|递给|交给)", topic))
+    if demo == "vibration":
+        user_lines.append(
+            "把发声原因和观察手段讲清楚。先显示敲击后的叉臂在空气中振动，再让尖端触水。"
+            "结尾用一句自然旁白同时点明声源的振动产生声音、水纹只是让振动看得见。"
+            "特写用同一装置推近，已撤走的小槌不要在转场后重新出现。"
+        )
+        if strike:
+            user_lines.append(
+                "仅一个连续镜头，旁白约55–75字。敲击、特写、触水各有独立锚点。"
+                "敲击处短暂停留后回弹，镜头在同一装置上推近再拉回，叉尖抵达水面的当帧立即起纹。"
+            )
+    elif demo == "head":
+        user_lines.append(
+            "把液面高度差和管顶高度分开标明。根据装置的压强条件解释流动的驱动力，"
+            "两端同为大气压时，以自由液面差说明流向，明确指出管顶高点本身不提供动力。"
+            "在最后一句旁白中说清原因，说明水头差消失后的最终状态。"
+        )
+    elif demo == "synthesis":
+        user_lines.append(
+            "同一个谐波在分量、合成波和频谱的出现共用一个旁白锚点和增益，不能先画一栏再更新另一栏。"
+            "为每个分量安排不同的触发词，保留初态和最终对比，固定各轴刻度。"
+        )
+        if single_chart:
+            user_lines.append("只用一个连续镜头，三个图从开头起同时可见，旁白约55至80字。")
     if has_image and image_mode == "photo_multi_object":
         obj_tracks_hint = {o["id"]: o["role"] for o in (image_meta or {}).get("objects", []) if isinstance(o, dict) and o.get("id")}
         user_lines.append(
@@ -143,7 +183,25 @@ def plan_storyboard(
         user_lines.append(desc)
 
     interactions = interaction_checks(topic) if diagram and shot_count in (None, 1) else []
-    if interactions:
+    if branches:
+        user_lines.append(
+            "左右并列的单一固定镜头，保留原图电源方位和灯泡布局。初始全部接通，"
+            "每种电路取下一盏灯，触点分离同帧停止断路上的电流并熄灯。"
+            "对照仍导通的并联支路，留时间看清回路。电流箭头不作为独立运动实体加入 tracks。"
+        )
+    if "passing" in interactions:
+        user_lines.append(
+            "只用一个固定连续镜头，两车都是 move 而且 contacts 为空。先以原图确定纵深和两个车宽，"
+            "安排错开的两条轨迹，中间近车遮挡远车局部，交错后继续移动至轮廓完全分开再停。"
+            "两车都有可辨识的轮辐随路程转动，转弯车的轮架先偏转再带动车身。"
+        )
+    elif "departure" in interactions:
+        user_lines.append(
+            "单一固定镜头。明确先后两艘船，分别用 move 标记。让先船拉开距离后另一艘才跟上。"
+            "在中段前安排后船起步的旁白锚点，留出后半程并行航行，两船航速接近，不让后船突然加速追赶。"
+            "给后船留足行程，使两船都驶离停泊区，船尾在开阔水面各自留下可见的连续尾波。"
+        )
+    elif interactions:
         user_lines.append("连续接触过程只用一个镜头，保留从靠近、接触、受力、分离到最终停稳的全部阶段。")
     if (image_meta or {}).get("standing_wave"):
         user_lines.append("本题采用固定原图的手臂关节绑定。只用一个固定全身镜头，use_input_image=true，"
@@ -156,6 +214,17 @@ def plan_storyboard(
             "若题目要求分屏，两侧共享同一事件时刻，完成反应后再合屏。若要求回放，用两个视角重复同一事件。"
             "保留最后的动作和停留时间。不要为换景另建 shot，不要增添道具副本或无关情节。"
         )
+        if gift:
+            user_lines.append(
+                "安排近距离的实物递交。收礼者在第二段开始已坐在主角身旁，二人位于障碍物同侧，"
+                "交接点在两个身体之间的胸前空处。若原题明确要求走入，先走到位收步再伸手。"
+                "给摘取、打开、取出、递交和接稳各留独立节拍。打开后的外壳轻放在桌上，不能突然落地。"
+            )
+        if turn_taking:
+            user_lines.append(
+                "为轮流操控道具单独预留结尾约三成时长，明确谁先独立操控、双方在何处交接、谁接手后再独立操控。"
+                "两人的独立动作各有旁白锚点，不得合并成一起操作。"
+            )
     eye = (image_meta or {}).get("eye_focus")
     if eye:
         user_lines.append(
@@ -173,11 +242,17 @@ def plan_storyboard(
         max_tokens=16000,
         temperature=0.3,
     )
-    try:
-        validate_storyboard(plan)
+
+    def validate_plan(candidate):
+        validate_storyboard(candidate)
         if diagram:
-            for shot in plan["shots"]:
+            if (branches or "passing" in interactions or "departure" in interactions) and len(candidate["shots"]) != 1:
+                raise ValueError("两主体的运动过程必须在同一个镜头内完成，只允许一个 shot")
+            for shot in candidate["shots"]:
                 validate_tracks(shot)
+
+    try:
+        validate_plan(plan)
     except ValueError as first_err:
         if not diagram:
             raise
@@ -200,13 +275,22 @@ def plan_storyboard(
             max_tokens=16000,
             temperature=0.2,
         )
-        validate_storyboard(plan)
-        for shot in plan["shots"]:
-            validate_tracks(shot)
+        validate_plan(plan)
     plan.pop("diagram", None)  # Only a locally measured layout may activate track checks.
     plan.pop("visual_brief", None)
     plan.pop("continuity_request", None)
     plan.pop("standing_wave", None)
+    plan.pop("demonstration", None)
+    plan.pop("turn_taking", None)
+    plan.pop("measured_event", None)
+    if gift:
+        plan["measured_event"] = "gift"
+    elif strike:
+        plan["measured_event"] = "strike"
+    elif branches:
+        plan["measured_event"] = "branches"
+    if demo:
+        plan["demonstration"] = {"kind": demo, "request": topic}
     if diagram:
         plan["diagram"] = {
             "request": topic,
@@ -223,6 +307,9 @@ def plan_storyboard(
             shot["use_input_image"] = False
     if continuous:
         plan["continuity_request"] = topic
+        if turn_taking:
+            plan["turn_taking"] = True
+    if continuous or single_chart or strike:
         # Keep the planner's words, beats and camera directions together even
         # if it split a replay into separate shots. They share one renderShot.
         beats = plan["shots"]
